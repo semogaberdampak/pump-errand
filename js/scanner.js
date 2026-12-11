@@ -223,12 +223,18 @@
             facingMode: 'environment',
             width: { ideal: 1920 },
             height: { ideal: 1080 },
+            // Minta bingkai mendatar: kamera HP umumnya memberi video portrait
+            // yang membuat area scanner setinggi layar. Bila diabaikan, CSS
+            // overlay tetap membatasi tinggi videonya.
+            aspectRatio: { ideal: 16 / 9 },
             // `advanced` bersifat best-effort: konstrain ini diabaikan bila
             // perangkat tidak mendukung, bukan menggagalkan kamera.
             advanced: [{ focusMode: 'continuous' }],
           },
-          // Kotak lebar & pendek: bentuk barcode 1D (EAN/UPC pada buku).
-          qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.92, 480)), height: Math.floor(Math.min(h * 0.45, 220)) }),
+          // Tanpa qrbox: seluruh frame dipindai. Kotak putih pemandu dilepas
+          // karena area video kini dipotong (object-fit) agar overlay ringkas,
+          // sehingga posisi kotak tidak lagi sepadan dengan frame yang dipindai.
+          // Salah baca tetap disaring oleh syarat 2 frame senada di terima().
         },
         (teks) => { terima(teks, 'kamera'); },
         () => { /* frame tanpa kode: abaikan */ }

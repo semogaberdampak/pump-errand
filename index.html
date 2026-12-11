@@ -451,16 +451,16 @@
   <div class="scan-box">
     <div class="scan-head">
       <h3 class="scan-title" id="scanJudul">Scan produk</h3>
-      <button class="btn btn-pill btn-secondary btn-sm" onclick="Scanner.tutup()">Tutup</button>
     </div>
     <div id="scanReader" class="scan-reader"></div>
     <p class="scan-petunjuk" id="scanPetunjuk"></p>
     <p class="scan-terakhir" id="scanTerakhir" aria-live="polite"></p>
     <p class="scan-pesan" id="scanPesan" aria-live="polite"></p>
-    <div class="btn-row scan-manual">
+    <div class="scan-aksi">
       <input type="text" id="scanManual" placeholder="Atau ketik kode / ISBN / judul…" autocomplete="off"
              onkeydown="if(event.key==='Enter'){event.preventDefault();Scanner.kirimManual()}" aria-label="Ketik kode manual">
-      <button class="btn btn-primary btn-sm" onclick="Scanner.kirimManual()">OK</button>
+      <button class="btn btn-primary btn-block" onclick="Scanner.kirimManual()">OK</button>
+      <button class="btn btn-secondary btn-block" onclick="Scanner.tutup()">Tutup</button>
     </div>
   </div>
 </div>

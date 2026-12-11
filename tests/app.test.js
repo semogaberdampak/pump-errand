@@ -312,8 +312,10 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
   assert.strictEqual(pindai.videoConstraints.facingMode, 'environment');
   assert.strictEqual(pindai.videoConstraints.advanced[0].focusMode, 'continuous',
     'autofokus kontinu diminta lewat advanced (best-effort)');
-  const kotak = pindai.qrbox(360, 640);
-  assert.ok(kotak.width > kotak.height, 'kotak pindai melebar untuk barcode 1D');
+  assert.strictEqual(pindai.videoConstraints.aspectRatio.ideal, 16 / 9,
+    'kamera diminta bingkai mendatar agar overlay tidak setinggi layar');
+  assert.strictEqual(pindai.qrbox, undefined,
+    'tanpa qrbox: seluruh frame dipindai karena video dipotong CSS');
   // Fokus kontinu juga diminta langsung ke track kamera, karena banyak
   // perangkat mengabaikan advanced pada getUserMedia.
   assert.strictEqual(track.dipanggil && track.dipanggil.advanced[0].focusMode, 'continuous',
