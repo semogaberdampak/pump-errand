@@ -215,11 +215,10 @@
     if (r.hasil && r.hasil.length) { tampilkanPilihanMaster(r.hasil, r.total, r.potongan); return true; }
     // Tidak ketemu: tampilkan di modal (bukan toast sekilas) beserta teks yang terbaca, supaya mudah ditelusuri
     const n = Store.normKode(teks);
-    const sepertiIsbn = /^(97[89])?[0-9]{9}[0-9X]$/.test(n);
     showModalBox('Produk tidak ditemukan', `
       <p>${hanyaPersis ? 'Kode yang terbaca' : 'Yang dicari'}: <strong>${esc(String(teks).slice(0, 60))}</strong></p>
-      <p class="rekap-note">Tidak ada produk dengan <em>kode</em> / <em>isbn</em> tersebut${hanyaPersis ? '' : ' (atau judul yang mengandung kata itu)'} di <strong>produk POS</strong> maupun <strong>master produk pameran</strong>.
-      ${sepertiIsbn ? 'Kode ini berbentuk ISBN, jadi hanya ketemu bila produknya punya ISBN itu di master/POS. ' : ''}Periksa kode di aplikasi POS, atau ketik judulnya di kolom pencarian.</p>`,
+      <p class="rekap-note">Tidak ada produk dengan <em>kode</em> tersebut${hanyaPersis ? '' : ' (atau judul yang mengandung kata itu)'} di <strong>produk POS</strong> maupun <strong>master produk pameran</strong>.
+      Periksa kode di aplikasi POS, atau ketik judulnya di kolom pencarian.</p>`,
       '<button class="btn btn-primary btn-block" onclick="tutupModal()">Tutup</button>');
     return true;
   }
@@ -261,7 +260,7 @@
     showModalBox('Pilih produk', catatanPotongan + lebih + '<div>' + list.map((m) => `
       <div class="result-item" data-kode="${esc(m.kode)}" onclick="pilihDariMaster(this.dataset.kode)">
         <span class="result-nama">${esc(m.nama)}</span>
-        <span class="result-sub"><span>${esc(m.kode)}</span>${m.isbn && Store.normKode(m.isbn) !== Store.normKode(m.kode) ? `<span>ISBN ${esc(m.isbn)}</span>` : ''}<span>${rupiah(m.harga)}</span></span>
+        <span class="result-sub"><span>${esc(m.kode)}</span><span>${rupiah(m.harga)}</span></span>
       </div>`).join('') + '</div>',
       '<button class="btn btn-secondary btn-block" onclick="tutupModal()">Batal</button>');
   }
@@ -280,8 +279,6 @@
       ${potongan ? '<p class="rekap-note">Ditemukan dari potongan kode <strong>' + esc(potongan) + '</strong> — kode utuh di bawah.</p>' : ''}
       <div class="form-group"><label class="form-label" for="ppKode">Kode produk</label>
         <input type="text" id="ppKode" class="inp-readonly" value="${esc(m.kode)}" readonly tabindex="-1"></div>
-      ${m.isbn ? `<div class="form-group"><label class="form-label" for="ppIsbn">ISBN</label>
-        <input type="text" id="ppIsbn" class="inp-readonly" value="${esc(m.isbn)}" readonly tabindex="-1"></div>` : ''}
       <div class="form-group"><label class="form-label" for="ppNama">Nama produk</label>
         <input type="text" id="ppNama" class="inp-readonly" value="${esc(m.nama)}" readonly tabindex="-1"></div>
       <div class="pp-grid">
@@ -324,7 +321,7 @@
 
   window.ubahProdukPameran = function (kode) {
     const p = App.produkEvent().find((x) => x.kode === kode);
-    if (p) bukaModalJumlah({ kode: p.kode, isbn: p.isbn, nama: p.nama, harga: p.harga });
+    if (p) bukaModalJumlah({ kode: p.kode, nama: p.nama, harga: p.harga });
   };
 
   window.hapusProdukPameran = function (kode) {

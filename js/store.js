@@ -18,7 +18,7 @@
      pameran.active        → id event yang sedang dibuka
      pameran.products      → master produk global
      pameran.<id>.stokawal    → (lama) stok awal per produk
-     pameran.<id>.produkpameran → produk yang dibawa {kode,isbn,nama,harga,jumlah} (cache tabel produk_pameran)
+     pameran.<id>.produkpameran → produk yang dibawa {kode,nama,harga,jumlah} (cache tabel produk_pameran)
      pameran.<id>.cek         → checklist persiapan
      pameran.<id>.cekstatus   → status "Persiapan OK" (disimpan / dikoreksi)
      pameran.<id>.transaksi   → transaksi penjualan (sesi pameran)
@@ -358,11 +358,11 @@
     setProdukPameran(id, list);
     return list;
   }
-  // Cocokkan hasil scan / ketikan dengan kode ATAU ISBN (abaikan tanda hubung & huruf besar-kecil)
+  // Cocokkan hasil scan / ketikan dengan kode (abaikan tanda hubung & huruf besar-kecil)
   function findProdukPameran(id, teks) {
     const n = normKode(teks);
     if (!n) return null;
-    return getProdukPameran(id).find((p) => normKode(p.kode) === n || (p.isbn && normKode(p.isbn) === n)) || null;
+    return getProdukPameran(id).find((p) => normKode(p.kode) === n) || null;
   }
 
   /* ---------------- Master produk ---------------- */

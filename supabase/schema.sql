@@ -77,33 +77,7 @@ begin
   return n::bigint;
 end $$;
 
--- ISBN-10 → ISBN-13 (awalan 978)
-create or replace function pameran.f_isbn13_dari10(n text) returns text
-language plpgsql immutable as $$
-declare d text; s integer := 0; i integer; ch integer;
-begin
-  d := '978' || substr(n, 1, 9);
-  for i in 1..12 loop
-    ch := ascii(substr(d, i, 1)) - 48;
-    s := s + ch * (case when i % 2 = 0 then 3 else 1 end);
-  end loop;
-  return d || ((10 - (s % 10)) % 10)::text;
-end $$;
-
--- ISBN-13 (978) → ISBN-10
-create or replace function pameran.f_isbn10_dari13(n text) returns text
-language plpgsql immutable as $$
-declare d text; s integer := 0; i integer; c integer;
-begin
-  d := substr(n, 4, 9);
-  for i in 1..9 loop
-    s := s + (ascii(substr(d, i, 1)) - 48) * (11 - i);
-  end loop;
-  c := (11 - (s % 11)) % 11;
-  return d || (case when c = 10 then 'X' else c::text end);
-end $$;
-
--- Semua bentuk setara: apa adanya, tanpa nol di depan (UPC-A ⇄ EAN-13), dan ISBN-10 ⇄ ISBN-13
+-- Semua bentuk setara: apa adanya dan tanpa nol di depan (UPC-A ⇄ EAN-13)
 create or replace function pameran.f_varian(v text) returns text[]
 language plpgsql immutable as $$
 declare n text; out_arr text[] := '{}'; t text;
@@ -114,21 +88,14 @@ begin
   if n ~ '^[0-9]+$' then
     t := regexp_replace(n, '^0+', '');
     if t <> '' and t <> n then out_arr := out_arr || t; end if;
-    if length(n) = 13 and left(n, 3) = '978' then
-      out_arr := out_arr || pameran.f_isbn10_dari13(n);
-    end if;
-  end if;
-  if n ~ '^[0-9]{9}[0-9X]$' then
-    out_arr := out_arr || pameran.f_isbn13_dari10(n);
   end if;
   return out_arr;
 end $$;
 
--- Sumber produk (dulu sheet "Master": produk_id | isbn | nama_produk | harga)
+-- Sumber produk (dulu sheet "Master": produk_id | nama_produk | harga)
 create table if not exists pameran.master_produk (
   id    bigserial primary key,
   kode  text not null,
-  isbn  text not null default '',
   nama  text not null,
   harga bigint not null default 0
 );
@@ -142,7 +109,6 @@ create table if not exists pameran.produk_pameran (
   tgl         date not null,
   kode        text not null,
   kode_norm   text generated always as (pameran.f_norm_kode(kode)) stored,
-  isbn        text not null default '',
   nama        text not null,
   harga       bigint not null default 0,
   jumlah      integer not null,
@@ -151,6 +117,10 @@ create table if not exists pameran.produk_pameran (
   constraint produk_pameran_unik unique (event_norm, cabang, tgl, kode_norm)
 );
 create index if not exists produk_pameran_cari_idx on pameran.produk_pameran (event_norm, cabang, tgl);
+
+-- ISBN tidak dipakai sama sekali; kolom lama dibuang bila skema ini dijalankan ulang.
+alter table pameran.master_produk drop column if exists isbn;
+alter table pameran.produk_pameran drop column if exists isbn;
 
 -- Header transaksi (dulu satu baris per item; kini dinormalisasi)
 create table if not exists pameran.transaksi (
@@ -247,8 +217,6 @@ declare
   c_kode text;
   c_nama text;
   c_harga text;
-  c_isbn text;
-  v_isbn text;
   v_harga text;
   v_saring text := '';
   v_sql text;
@@ -256,16 +224,12 @@ declare
 begin
   if v_rel is null then return 0; end if;
 
-  c_kode := pameran.f_kolom(v_rel, array['code', 'kode', 'sku', 'product_code', 'barcode', 'isbn']);
+  c_kode := pameran.f_kolom(v_rel, array['code', 'kode', 'sku', 'product_code', 'barcode']);
   c_nama := pameran.f_kolom(v_rel, array['name', 'nama', 'nama_produk', 'product_name', 'title', 'judul']);
   if c_kode is null or c_nama is null then return 0; end if;
 
   c_harga := pameran.f_kolom(v_rel, array['price', 'harga', 'harga_jual', 'sell_price', 'sale_price', 'unit_price']);
-  c_isbn  := pameran.f_kolom(v_rel, array['isbn', 'barcode', 'ean', 'kode_barcode']);
-  if c_isbn = c_kode then c_isbn := null; end if; -- barcode sudah jadi kode
 
-  v_isbn := case when c_isbn is null then quote_literal('')
-                 else format('coalesce(btrim(p.%I::text), %L)', c_isbn, '') end;
   v_harga := case when c_harga is null then quote_literal('0')
                   else format('coalesce(round(p.%I::numeric)::bigint, 0)', c_harga) end;
 
@@ -277,25 +241,23 @@ begin
   end if;
 
   v_sql := format($f$
-    insert into pameran.master_produk (kode, isbn, nama, harga)
-    select distinct on (pameran.f_norm_kode(x.kode)) x.kode, x.isbn, x.nama, x.harga
+    insert into pameran.master_produk (kode, nama, harga)
+    select distinct on (pameran.f_norm_kode(x.kode)) x.kode, x.nama, x.harga
       from (
         select btrim(p.%1$I::text) as kode,
-               %2$s as isbn,
-               btrim(p.%3$I::text) as nama,
-               %4$s as harga
+               btrim(p.%2$I::text) as nama,
+               %3$s as harga
           from public.products p
          where coalesce(btrim(p.%1$I::text), '') <> ''
-           and coalesce(btrim(p.%3$I::text), '') <> ''
-           %5$s
+           and coalesce(btrim(p.%2$I::text), '') <> ''
+           %4$s
       ) x
      where not exists (
        select 1 from pameran.master_produk m
         where pameran.f_norm_kode(m.kode) = pameran.f_norm_kode(x.kode)
-           or (m.isbn <> '' and pameran.f_norm_kode(m.isbn) = pameran.f_norm_kode(x.kode))
      )
      order by pameran.f_norm_kode(x.kode)
-  $f$, c_kode, v_isbn, c_nama, v_harga, v_saring);
+  $f$, c_kode, c_nama, v_harga, v_saring);
 
   execute v_sql;
   get diagnostics n = row_count;
@@ -307,9 +269,9 @@ end $$;
 -- Dibuang agar tidak meninggalkan fungsi yatim di database.
 drop function if exists pameran.f_kode_pos_dari_kode_lama(text);
 
--- Cari persis (kode/ISBN, toleran ISBN-10/13 & nol di depan) lebih dulu;
+-- Cari persis (kode, toleran tanda hubung & nol di depan) lebih dulu;
 -- lalu potongan 6 digit ekor kode utuh; bila tidak ada, cari kata kunci pada
--- nama/kode/isbn (maks. 50 hasil).
+-- nama/kode (maks. 50 hasil).
 create or replace function pameran.cari_master(p_q text, p_exact boolean default false)
 returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
@@ -326,17 +288,15 @@ begin
   if length(q) > 100 then raise exception 'Kata kunci terlalu panjang'; end if;
 
   vs := pameran.f_varian(q);
-  -- Utamakan kecocokan langsung: kode persis, lalu ISBN persis, baru bentuk
-  -- setara (ISBN-10/13, nol depan). Tanpa urutan ini, produk lain yang ISBN-nya
-  -- kebetulan sama dengan kode yang diketik bisa menang hanya karena id lebih kecil.
+  -- Utamakan kecocokan langsung: kode persis, lalu bentuk setara (nol depan).
+  -- Tanpa urutan ini, produk lain yang kodenya mirip bisa menang karena id lebih kecil.
   select * into m from pameran.master_produk
-   where pameran.f_varian(kode) && vs or pameran.f_varian(isbn) && vs
+   where pameran.f_varian(kode) && vs
    order by
      case
        when pameran.f_norm_kode(kode) = pameran.f_norm_kode(q) then 0
-       when pameran.f_norm_kode(isbn) = pameran.f_norm_kode(q) then 1
-       when pameran.f_varian(kode) && vs then 2
-       else 3
+       when pameran.f_varian(kode) && vs then 1
+       else 2
      end,
      id
    limit 1;
@@ -350,13 +310,12 @@ begin
       null;
     end;
     select * into m from pameran.master_produk
-     where pameran.f_varian(kode) && vs or pameran.f_varian(isbn) && vs
+     where pameran.f_varian(kode) && vs
      order by
        case
          when pameran.f_norm_kode(kode) = pameran.f_norm_kode(q) then 0
-         when pameran.f_norm_kode(isbn) = pameran.f_norm_kode(q) then 1
-         when pameran.f_varian(kode) && vs then 2
-         else 3
+         when pameran.f_varian(kode) && vs then 1
+         else 2
        end,
        id
      limit 1;
@@ -364,16 +323,15 @@ begin
 
   -- Potongan kode: pengguna kadang memindai/mengetik 6 digit terakhir dari
   -- kode utuh (mis. 001045 untuk 1023001045). Bila kecocokan persis tidak ada,
-  -- cari produk yang kode atau ISBN-nya berakhiran potongan itu. Bila lebih
+  -- cari produk yang kodenya berakhiran potongan itu. Bila lebih
   -- dari satu produk memakai potongan yang sama, kembalikan semuanya agar
   -- pengguna memilih barang yang benar lewat modal pilihan.
   if not found and q ~ '^[0-9]{6}$' then
     select coalesce(jsonb_agg(jsonb_build_object(
-             'kode', x.kode, 'isbn', x.isbn, 'nama', x.nama, 'harga', x.harga) order by x.id), '[]'::jsonb)
+             'kode', x.kode, 'nama', x.nama, 'harga', x.harga) order by x.id), '[]'::jsonb)
       into hasil
       from pameran.master_produk x
-     where right(pameran.f_norm_kode(x.kode), 6) = pameran.f_norm_kode(q)
-        or right(pameran.f_norm_kode(x.isbn), 6) = pameran.f_norm_kode(q);
+     where right(pameran.f_norm_kode(x.kode), 6) = pameran.f_norm_kode(q);
     if jsonb_array_length(hasil) = 1 then
       return jsonb_build_object('exact', hasil->0, 'hasil', '[]'::jsonb,
                                 'total', 1, 'potongan', q);
@@ -387,7 +345,7 @@ begin
   -- mengembalikan satu baris, sehingga FOUND bisa true walau tidak ada produk.
   if m.kode is not null then
     return jsonb_build_object(
-      'exact', jsonb_build_object('kode', m.kode, 'isbn', m.isbn, 'nama', m.nama, 'harga', m.harga),
+      'exact', jsonb_build_object('kode', m.kode, 'nama', m.nama, 'harga', m.harga),
       'hasil', '[]'::jsonb, 'total', 1);
   end if;
   if coalesce(p_exact, false) then
@@ -404,13 +362,13 @@ begin
     from pameran.master_produk mm
    where not exists (
      select 1 from unnest(regexp_split_to_array(km, ' ')) k
-      where k <> '' and position(k in lower(mm.nama || ' ' || mm.kode || ' ' || mm.isbn)) = 0);
+      where k <> '' and position(k in lower(mm.nama || ' ' || mm.kode)) = 0);
 
   select coalesce(jsonb_agg(jsonb_build_object(
-           'kode', x.kode, 'isbn', x.isbn, 'nama', x.nama, 'harga', x.harga) order by x.skor, x.id), '[]'::jsonb)
+           'kode', x.kode, 'nama', x.nama, 'harga', x.harga) order by x.skor, x.id), '[]'::jsonb)
     into hasil
     from (
-      select mm.id, mm.kode, mm.isbn, mm.nama, mm.harga,
+      select mm.id, mm.kode, mm.nama, mm.harga,
              case
                when lower(mm.nama) like kata1 || '%' then 0
                when position(kata1 in lower(mm.nama)) > 0 then 1
@@ -419,7 +377,7 @@ begin
         from pameran.master_produk mm
        where not exists (
          select 1 from unnest(regexp_split_to_array(km, ' ')) k
-          where k <> '' and position(k in lower(mm.nama || ' ' || mm.kode || ' ' || mm.isbn)) = 0)
+          where k <> '' and position(k in lower(mm.nama || ' ' || mm.kode)) = 0)
        order by skor, mm.id
        limit 50) x;
 
@@ -435,14 +393,14 @@ declare v_event text := btrim(coalesce(p_event, '')); hasil jsonb;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
   select coalesce(jsonb_agg(jsonb_build_object(
-           'kode', kode, 'isbn', isbn, 'nama', nama, 'harga', harga, 'jumlah', jumlah) order by id), '[]'::jsonb)
+           'kode', kode, 'nama', nama, 'harga', harga, 'jumlah', jumlah) order by id), '[]'::jsonb)
     into hasil
     from pameran.produk_pameran
    where event_norm = pameran.f_norm_event(v_event) and cabang = btrim(p_cabang) and tgl = p_tgl;
   return hasil;
 end $$;
 
--- Nama & ISBN selalu diambil dari master_produk (bukan kiriman klien).
+-- Nama selalu diambil dari master_produk (bukan kiriman klien).
 create or replace function pameran.f_simpan_produk_pameran(
   p_event text, p_cabang text, p_tgl date, p_kode text, p_harga jsonb, p_jumlah jsonb, p_user text)
 returns jsonb
@@ -462,19 +420,16 @@ begin
   v_jumlah := pameran.f_int(p_jumlah, 'Jumlah harus bilangan bulat ≥ 1');
   if v_jumlah < 1 or v_jumlah > 100000 then raise exception 'Jumlah harus bilangan bulat ≥ 1'; end if;
 
-  -- Urutan prioritas HARUS sama dengan cari_master: kode persis → ISBN persis
-  -- → bentuk setara. Dengan `order by mp.id`, produk lain yang ISBN-nya
-  -- kebetulan sama dengan kode yang dipilih pengguna bisa menang, sehingga
-  -- kode yang tersimpan berbeda dari kode yang tampil di modal.
+  -- Urutan prioritas HARUS sama dengan cari_master: kode persis → bentuk
+  -- setara. Dengan `order by mp.id`, produk lain yang kodenya mirip bisa
+  -- menang, sehingga kode tersimpan berbeda dari kode yang tampil di modal.
   select mp.* into m from pameran.master_produk mp
    where pameran.f_varian(mp.kode) && pameran.f_varian(v_kode)
-      or pameran.f_varian(mp.isbn) && pameran.f_varian(v_kode)
    order by
      case
        when pameran.f_norm_kode(mp.kode) = pameran.f_norm_kode(v_kode) then 0
-       when pameran.f_norm_kode(mp.isbn) = pameran.f_norm_kode(v_kode) then 1
-       when pameran.f_varian(mp.kode) && pameran.f_varian(v_kode) then 2
-       else 3
+       when pameran.f_varian(mp.kode) && pameran.f_varian(v_kode) then 1
+       else 2
      end,
      mp.id
    limit 1;
@@ -488,13 +443,11 @@ begin
     end;
     select mp.* into m from pameran.master_produk mp
      where pameran.f_varian(mp.kode) && pameran.f_varian(v_kode)
-        or pameran.f_varian(mp.isbn) && pameran.f_varian(v_kode)
      order by
        case
          when pameran.f_norm_kode(mp.kode) = pameran.f_norm_kode(v_kode) then 0
-         when pameran.f_norm_kode(mp.isbn) = pameran.f_norm_kode(v_kode) then 1
-         when pameran.f_varian(mp.kode) && pameran.f_varian(v_kode) then 2
-         else 3
+         when pameran.f_varian(mp.kode) && pameran.f_varian(v_kode) then 1
+         else 2
        end,
        mp.id
      limit 1;
@@ -509,14 +462,14 @@ begin
      where pp.event_norm = pameran.f_norm_event(v_event) and pp.cabang = v_cabang and pp.tgl = p_tgl
        and pp.kode_norm = pameran.f_norm_kode(m.kode)) into sudah;
 
-  insert into pameran.produk_pameran (event, cabang, tgl, kode, isbn, nama, harga, jumlah, user_email, diperbarui)
-  values (v_event, v_cabang, p_tgl, m.kode, m.isbn, m.nama, v_harga, v_jumlah, coalesce(p_user, ''), now())
+  insert into pameran.produk_pameran (event, cabang, tgl, kode, nama, harga, jumlah, user_email, diperbarui)
+  values (v_event, v_cabang, p_tgl, m.kode, m.nama, v_harga, v_jumlah, coalesce(p_user, ''), now())
   on conflict (event_norm, cabang, tgl, kode_norm) do update
-     set isbn = excluded.isbn, nama = excluded.nama, harga = excluded.harga,
+     set nama = excluded.nama, harga = excluded.harga,
          jumlah = excluded.jumlah, user_email = excluded.user_email, diperbarui = now();
 
   return jsonb_build_object('diperbarui', sudah,
-    'produk', jsonb_build_object('kode', m.kode, 'isbn', m.isbn, 'nama', m.nama,
+    'produk', jsonb_build_object('kode', m.kode, 'nama', m.nama,
                                  'harga', v_harga, 'jumlah', v_jumlah));
 end $$;
 
@@ -972,8 +925,9 @@ revoke execute on function pameran.f_sync_master_pos() from public, anon, authen
 revoke execute on function pameran.f_norm_event(text) from public, anon, authenticated;
 revoke execute on function pameran.f_tgl(text) from public, anon, authenticated;
 revoke execute on function pameran.f_int(jsonb, text) from public, anon, authenticated;
-revoke execute on function pameran.f_isbn13_dari10(text) from public, anon, authenticated;
-revoke execute on function pameran.f_isbn10_dari13(text) from public, anon, authenticated;
+-- Fungsi ISBN dari skema lama dibuang; ISBN tidak dipakai aplikasi ini.
+drop function if exists pameran.f_isbn13_dari10(text);
+drop function if exists pameran.f_isbn10_dari13(text);
 revoke execute on function pameran.f_varian(text) from public, anon, authenticated;
 revoke execute on function pameran.f_catat(text, text) from public, anon, authenticated;
 revoke execute on function pameran.f_get_produk_pameran(text, text, date) from public, anon, authenticated;

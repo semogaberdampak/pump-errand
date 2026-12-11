@@ -242,7 +242,7 @@
   const cariMaster = (p) => call('cariMaster', p);    // {q, exact?} → {exact, hasil[]}
 
   /* Persiapan & Pameran: master_produk → produk_pameran */
-  const getProdukPameran = (p) => call('getProdukPameran', p);           // {event, tgl} → [{kode,isbn,nama,harga,jumlah}]
+  const getProdukPameran = (p) => call('getProdukPameran', p);           // {event, tgl} → [{kode,nama,harga,jumlah}]
   const simpanProdukPameran = (p) => call('simpanProdukPameran', p);     // {event, tgl, kode, harga, jumlah}
   const hapusProdukPameran = (p) => call('hapusProdukPameran', p);       // {event, tgl, kode}
 

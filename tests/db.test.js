@@ -104,10 +104,10 @@ before(async () => {
 
   await db.exec(SCHEMA);
 
-  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
-    ('9780306406157', '0306406152', 'Buku Contoh Satu', 75000),
-    ('BK-002', '', 'Buku Contoh Dua', 50000),
-    ('000123', '', 'Produk Nol Depan', 10000)`);
+  await q(`insert into pameran.master_produk (kode, nama, harga) values
+    ('8991234567890', 'Buku Contoh Satu', 75000),
+    ('BK-002', 'Buku Contoh Dua', 50000),
+    ('000123', 'Produk Nol Depan', 10000)`);
 });
 
 after(async () => {
@@ -185,13 +185,10 @@ test('aksi admin ditolak untuk peran USER; listUsers hanya membaca profil POS', 
   assert.ok(!('pass_hash' in users[0]), 'tidak ada hash sandi yang dikirim');
 });
 
-test('cari master: persis via kode/ISBN-10/ISBN-13 dan pencarian judul', async () => {
-  let r = await rpc('cariMaster', { q: '978-0-306-40615-7' });
-  assert.equal(r.exact.kode, '9780306406157');
+test('cari master: kode persis, toleran tanda hubung, dan pencarian judul', async () => {
+  let r = await rpc('cariMaster', { q: '899-1234-567890' });
+  assert.equal(r.exact.kode, '8991234567890', 'tanda hubung diabaikan');
   assert.equal(r.exact.harga, 75000);
-
-  r = await rpc('cariMaster', { q: '0306406152' });
-  assert.equal(r.exact.kode, '9780306406157', 'ISBN-10 harus menemukan ISBN-13');
 
   r = await rpc('cariMaster', { q: 'bk 002' });
   assert.equal(r.exact.kode, 'BK-002', 'tanda hubung & spasi diabaikan');
@@ -202,7 +199,7 @@ test('cari master: persis via kode/ISBN-10/ISBN-13 dan pencarian judul', async (
   r = await rpc('cariMaster', { q: 'buku contoh' }, U_A);
   assert.equal(r.total, 2);
   assert.equal(r.hasil.length, 2);
-  assert.equal(r.hasil[0].kode, '9780306406157');
+  assert.equal(r.hasil[0].kode, '8991234567890');
 
   r = await rpc('cariMaster', { q: 'contoh dua' }, U_A);
   assert.equal(r.hasil.length, 1);
@@ -225,35 +222,19 @@ test('cari master: persis via kode/ISBN-10/ISBN-13 dan pencarian judul', async (
   assert.match(await rpcError('cariMaster', { q: '   ' }, U_A), /kosong/);
 });
 
-test('cari master: kode persis menang atas ISBN produk lain', async () => {
-  // Produk B punya ISBN yang sama dengan kode produk A. Karena B lebih dulu
-  // (id kecil), pencarian lama yang hanya "order by id" bisa mengembalikan B.
-  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
-    ('1023001010', '1023001012', 'Produk ISBN', 1000),
-    ('1023001012', '', 'Produk Kode', 2000)`);
-
-  const r = await rpc('cariMaster', { q: '1023001012', exact: true });
-  assert.equal(r.exact.kode, '1023001012', 'kecocokan kode persis harus didahulukan');
-  assert.equal(r.exact.nama, 'Produk Kode');
-});
-
 test('cari master: potongan 6 digit ekor kode menemukan kode utuh', async () => {
   // Label lama hanya mencantumkan 6 digit terakhir kode utuh: 001099 dari
   // 2023001099. Scan/ketik potongan itu harus memanggil kode utuhnya.
-  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
-    ('2023001099', '', 'Produk Kode Utuh', 45000),
-    ('123900123', '', 'Produk Fragmen A', 10000),
-    ('456900123', '', 'Produk Fragmen B', 11000)`);
+  await q(`insert into pameran.master_produk (kode, nama, harga) values
+    ('2023001099', 'Produk Kode Utuh', 45000),
+    ('123900123', 'Produk Fragmen A', 10000),
+    ('456900123', 'Produk Fragmen B', 11000)`);
 
   // Satu produk berakhiran potongan itu → langsung dibuka modal jumlah.
   let r = await rpc('cariMaster', { q: '001099', exact: true }, U_A);
   assert.equal(r.potongan, '001099');
   assert.equal(r.exact.kode, '2023001099');
   assert.equal(r.exact.nama, 'Produk Kode Utuh');
-
-  // Potongan ISBN juga dikenali (9780306406157 → 406157).
-  r = await rpc('cariMaster', { q: '406157', exact: true }, U_A);
-  assert.equal(r.exact.kode, '9780306406157');
 
   // Lebih dari satu produk berbagi potongan yang sama → pengguna memilih.
   r = await rpc('cariMaster', { q: '900123', exact: true }, U_A);
@@ -270,12 +251,12 @@ test('cari master: potongan 6 digit ekor kode menemukan kode utuh', async () => 
 
 test('simpan produk pameran: kode tersimpan sama dengan yang dipilih', async () => {
   // Kasus nyata: kode 1023001045 ada di master, tetapi ada baris lain ber-id
-  // lebih kecil dengan ISBN 1023001045. cari_master menampilkan baris kode
-  // persis, sehingga simpan juga harus memakai baris yang sama — bukan
+  // lebih kecil dengan kode serupa (1023001040). cari_master menampilkan baris
+  // kode persis, sehingga simpan juga harus memakai baris yang sama — bukan
   // "order by id" yang menghasilkan kode 1023001040.
-  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
-    ('1023001040', '1023001045', 'Produk ISBN Kembar', 3000),
-    ('1023001045', '', 'Produk Kode Kembar', 4000)`);
+  await q(`insert into pameran.master_produk (kode, nama, harga) values
+    ('1023001040', 'Produk Kode Mirip', 3000),
+    ('1023001045', 'Produk Kode Kembar', 4000)`);
 
   const cari = await rpc('cariMaster', { q: '1023001045', exact: true });
   assert.equal(cari.exact.kode, '1023001045', 'modal menampilkan kode persis');
@@ -293,14 +274,14 @@ test('simpan produk pameran: kode tersimpan sama dengan yang dipilih', async () 
 
 test('produk pameran: simpan, perbarui, isolasi cabang', async () => {
   const baru = await rpc('simpanProdukPameran',
-    { event: 'Pameran Buku', tgl: '2026-11-14', kode: '9780306406157', harga: 70000, jumlah: 10 },
+    { event: 'Pameran Buku', tgl: '2026-11-14', kode: '8991234567890', harga: 70000, jumlah: 10 },
     U_A);
   assert.equal(baru.diperbarui, false);
   assert.equal(baru.produk.nama, 'Buku Contoh Satu', 'nama diambil dari master, bukan klien');
   assert.equal(baru.produk.harga, 70000);
 
   const ulang = await rpc('simpanProdukPameran',
-    { event: 'pameran   buku ', tgl: '2026-11-14', kode: '978-0-306-40615-7', harga: 71000, jumlah: 12 },
+    { event: 'pameran   buku ', tgl: '2026-11-14', kode: '899-1234-567890', harga: 71000, jumlah: 12 },
     U_A);
   assert.equal(ulang.diperbarui, true, 'judul beda spasi/huruf tetap satu baris');
 
@@ -340,7 +321,7 @@ test('transaksi: validasi, diskon, idempotensi, dan pembacaan', async () => {
     metode: 'TUNAI',
     bayar: 200000,
     items: [
-      { kode: '9780306406157', nama: 'Buku Contoh Satu', harga: 70000, qty: 2, diskonTipe: 'PERSEN', diskonNilai: 10 },
+      { kode: '8991234567890', nama: 'Buku Contoh Satu', harga: 70000, qty: 2, diskonTipe: 'PERSEN', diskonNilai: 10 },
       { kode: 'BK-002', nama: 'Buku Contoh Dua', harga: 50000, qty: 1, diskonTipe: 'RUPIAH', diskonNilai: 5000 },
     ],
   };
@@ -455,8 +436,8 @@ test('produk yang dipakai transaksi aktif tidak bisa dihapus', async () => {
     /transaksi aktif/);
 
   // Buku Contoh Satu hanya dipakai transaksi yang sudah BATAL → boleh dihapus
-  const hapus = await rpc('hapusProdukPameran', { event: 'Pameran Buku', tgl: '2026-11-14', kode: '9780306406157' }, U_A);
-  assert.equal(hapus.dihapus, '9780306406157');
+  const hapus = await rpc('hapusProdukPameran', { event: 'Pameran Buku', tgl: '2026-11-14', kode: '8991234567890' }, U_A);
+  assert.equal(hapus.dihapus, '8991234567890');
   const daftar = await rpc('getProdukPameran', { event: 'Pameran Buku', tgl: '2026-11-14' }, U_A);
   assert.equal(daftar.length, 0);
 });

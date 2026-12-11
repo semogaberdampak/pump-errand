@@ -344,7 +344,7 @@ test('master butuh internet: tanpa koneksi tampil galat + tombol coba lagi', asy
   w.simpanEventBaru();
 
   // Data lama di perangkat tidak boleh dipakai: aplikasi tidak punya mode offline.
-  Store.setProducts([{ kode: 'BK-001', isbn: '9780306406157', nama: 'Buku Lama', harga: 70000 }]);
+  Store.setProducts([{ kode: 'BK-001', nama: 'Buku Lama', harga: 70000 }]);
 
   const inp = w.document.getElementById('pspCariMaster');
   inp.value = 'BK-001';
@@ -374,8 +374,8 @@ test('potongan kode 6 digit: beberapa produk → modal pilihan, lalu modal jumla
   w.DB.cariMaster = async () => ({
     exact: null, total: 2, potongan: '001045',
     hasil: [
-      { kode: '1023001045', isbn: '', nama: 'Produk Fragmen A', harga: 12000 },
-      { kode: '1123001045', isbn: '', nama: 'Produk Fragmen B', harga: 15000 },
+      { kode: '1023001045', nama: 'Produk Fragmen A', harga: 12000 },
+      { kode: '1123001045', nama: 'Produk Fragmen B', harga: 15000 },
     ],
   });
 

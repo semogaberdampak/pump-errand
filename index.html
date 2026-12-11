@@ -136,7 +136,7 @@
           Scan Produk
         </button>
         <div class="btn-row">
-          <input type="text" id="pspCariMaster" placeholder="Atau ketik kode / ISBN / judul…" autocomplete="off"
+          <input type="text" id="pspCariMaster" placeholder="Atau ketik kode / judul…" autocomplete="off"
                  onkeydown="if(event.key==='Enter'){event.preventDefault();cariMasterManual()}" aria-label="Cari produk di master produk">
           <button class="btn btn-pill btn-secondary btn-sm add-btn" onclick="cariMasterManual()">Cari</button>
         </div>
@@ -189,7 +189,7 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
-              <input type="text" id="pmCari" placeholder="Ketik nama, kode, atau ISBN…" autocomplete="off"
+              <input type="text" id="pmCari" placeholder="Ketik nama atau kode…" autocomplete="off"
                      oninput="cariProduk(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();cariEnter(this.value)}">
             </div>
             <div class="result-panel" id="pmHasilCari" style="display:none" aria-live="polite"></div>
@@ -457,7 +457,7 @@
     <p class="scan-terakhir" id="scanTerakhir" aria-live="polite"></p>
     <p class="scan-pesan" id="scanPesan" aria-live="polite"></p>
     <div class="scan-aksi">
-      <input type="text" id="scanManual" placeholder="Atau ketik kode / ISBN / judul…" autocomplete="off"
+      <input type="text" id="scanManual" placeholder="Atau ketik kode / judul…" autocomplete="off"
              onkeydown="if(event.key==='Enter'){event.preventDefault();Scanner.kirimManual()}" aria-label="Ketik kode manual">
       <button class="btn btn-primary btn-block" onclick="Scanner.kirimManual()">OK</button>
       <button class="btn btn-secondary btn-block" onclick="Scanner.tutup()">Tutup</button>

@@ -58,7 +58,7 @@ Aturan yang dipakai aplikasi:
 ## 3. Master produk
 
 Sumber utama produk adalah tabel **`public.products` milik aplikasi POS**.
-Saat kode/ISBN yang di-scan belum ada di `pameran.master_produk`, aplikasi
+Saat kode yang di-scan belum ada di `pameran.master_produk`, aplikasi
 menyelaraskan produk dari `public.products` ke `pameran.master_produk` lalu
 mencari lagi — jadi produk baru di POS **langsung bisa** dipakai di pameran
 tanpa mengisi apa pun secara manual. Tabel POS hanya **dibaca**, tidak diubah.
@@ -67,10 +67,9 @@ Deteksi kolom otomatis (nama yang umum dipakai POS):
 
 | Isi | Kolom yang dikenali (urutan prioritas) |
 |---|---|
-| kode | `code`, `kode`, `sku`, `product_code`, `barcode`, `isbn` |
+| kode | `code`, `kode`, `sku`, `product_code`, `barcode` |
 | nama | `name`, `nama`, `nama_produk`, `product_name`, `title`, `judul` |
 | harga | `price`, `harga`, `harga_jual`, `sell_price`, `sale_price`, `unit_price` |
-| isbn (opsional) | `isbn`, `barcode`, `ean`, `kode_barcode` |
 
 Bila produk POS memakai `is_active = false` atau `deleted_at` terisi, baris itu
 tidak ditarik. Bila nama kolom POS Anda tidak ada di daftar, tambahkan ke
@@ -80,14 +79,14 @@ tidak ditarik. Bila nama kolom POS Anda tidak ada di daftar, tambahkan ke
 di POS (mis. hanya dijual saat pameran) — baris manual tidak pernah ditimpa:
 
 ```sql
-insert into pameran.master_produk (kode, isbn, nama, harga) values
-  ('BK-001', '9789792123456', 'Judul Buku Contoh', 75000);
+insert into pameran.master_produk (kode, nama, harga) values
+  ('BK-001', 'Judul Buku Contoh', 75000);
 ```
 
-- Scan/ketikan dicocokkan ke `kode` **atau** `isbn` (tanda hubung & huruf besar-kecil diabaikan).
-- ISBN-10 dan ISBN-13 dianggap sama; nol di depan diabaikan.
+- Scan/ketikan dicocokkan ke `kode` (tanda hubung & huruf besar-kecil diabaikan).
+- Nol di depan kode diabaikan.
 - Saat menyimpan ke daftar pameran, baris master yang dipakai mengikuti urutan
-  prioritas yang sama dengan pencarian (kode persis → ISBN persis → bentuk
+  prioritas yang sama dengan pencarian (kode persis → bentuk
   setara), sehingga kode yang tersimpan selalu sama dengan kode yang tampil di
   modal. Bila `schema.sql` di Supabase masih versi lama, kode yang tersimpan
   bisa berbeda dari yang dipindai — jalankan ulang `schema.sql`.
@@ -96,7 +95,7 @@ insert into pameran.master_produk (kode, isbn, nama, harga) values
 database, tidak ada cache produk offline di perangkat. Koneksi putus → muncul
 modal galat dengan tombol **Coba lagi**.
 - CSV dari Google Sheet diimpor lewat **Table Editor → schema `pameran` → master_produk**
-  (petakan `produk_id→kode`, `isbn→isbn`, `nama_produk→nama`, `harga→harga`).
+  (petakan `produk_id→kode`, `nama_produk→nama`, `harga→harga`).
 
 ## 4. Konfigurasi frontend
 

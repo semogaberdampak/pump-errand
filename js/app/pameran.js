@@ -60,7 +60,7 @@
       // Hanya produk yang dibawa ke pameran (database produk_pameran)
       const hasil = App.produkEvent().filter((p) =>
         p.nama.toLowerCase().includes(kata) || p.kode.toLowerCase().includes(kata) ||
-        (nk && (Store.normKode(p.kode).includes(nk) || Store.normKode(p.isbn).includes(nk)))
+        (nk && Store.normKode(p.kode).includes(nk))
       ).slice(0, 20);
       if (!hasil.length) {
         panel.innerHTML = '<div class="result-item"><span class="result-sub">Tidak ada di produk pameran — tambahkan lewat sesi Persiapan</span></div>';
@@ -200,7 +200,7 @@
     renderKeranjang();
   };
 
-  // Tambah 1 pcs berdasarkan kode / ISBN (hasil scan, atau ketikan + Enter dari scanner hardware)
+  // Tambah 1 pcs berdasarkan kode (hasil scan, atau ketikan + Enter dari scanner hardware)
   function tambahDariKode(teks, diam) {
     const p = Store.findProdukPameran(S.evtId, teks);
     if (!p) {
@@ -629,7 +629,7 @@
     tutupModal();
     resetFormTransaksi();
     S.keranjang = t.items.map((i) => ({
-      produk: { kode: i.kode, nama: i.nama, harga: i.harga, isbn: '', kategori: i.kategori || '' },
+      produk: { kode: i.kode, nama: i.nama, harga: i.harga, kategori: i.kategori || '' },
       qty: i.qty, catatan: i.catatan || '',
       diskonTipe: i.diskonTipe === 'RUPIAH' ? 'RUPIAH' : 'PERSEN',
       diskonNilai: Number(i.diskonNilai) || 0,
