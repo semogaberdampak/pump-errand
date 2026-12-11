@@ -237,6 +237,29 @@ test('cari master: kode persis menang atas ISBN produk lain', async () => {
   assert.equal(r.exact.nama, 'Produk Kode');
 });
 
+test('simpan produk pameran: kode tersimpan sama dengan yang dipilih', async () => {
+  // Kasus nyata: kode 1023001045 ada di master, tetapi ada baris lain ber-id
+  // lebih kecil dengan ISBN 1023001045. cari_master menampilkan baris kode
+  // persis, sehingga simpan juga harus memakai baris yang sama — bukan
+  // "order by id" yang menghasilkan kode 1023001040.
+  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
+    ('1023001040', '1023001045', 'Produk ISBN Kembar', 3000),
+    ('1023001045', '', 'Produk Kode Kembar', 4000)`);
+
+  const cari = await rpc('cariMaster', { q: '1023001045', exact: true });
+  assert.equal(cari.exact.kode, '1023001045', 'modal menampilkan kode persis');
+
+  const simpan = await rpc('simpanProdukPameran',
+    { event: 'Pameran Kembar', tgl: '2026-11-14', kode: cari.exact.kode, harga: 4000, jumlah: 5 }, U_A);
+  assert.equal(simpan.produk.kode, '1023001045',
+    'kode yang tersimpan harus sama dengan kode yang tampil/dipilih di modal');
+  assert.equal(simpan.produk.nama, 'Produk Kode Kembar');
+
+  const daftar = await rpc('getProdukPameran', { event: 'Pameran Kembar', tgl: '2026-11-14' }, U_A);
+  assert.deepEqual(daftar.map((p) => p.kode), ['1023001045'],
+    'daftar produk pameran tidak berisi kode lain');
+});
+
 test('produk pameran: simpan, perbarui, isolasi cabang', async () => {
   const baru = await rpc('simpanProdukPameran',
     { event: 'Pameran Buku', tgl: '2026-11-14', kode: '9780306406157', harga: 70000, jumlah: 10 },

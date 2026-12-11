@@ -433,10 +433,22 @@ begin
   v_jumlah := pameran.f_int(p_jumlah, 'Jumlah harus bilangan bulat ≥ 1');
   if v_jumlah < 1 or v_jumlah > 100000 then raise exception 'Jumlah harus bilangan bulat ≥ 1'; end if;
 
+  -- Urutan prioritas HARUS sama dengan cari_master: kode persis → ISBN persis
+  -- → bentuk setara. Dengan `order by mp.id`, produk lain yang ISBN-nya
+  -- kebetulan sama dengan kode yang dipilih pengguna bisa menang, sehingga
+  -- kode yang tersimpan berbeda dari kode yang tampil di modal.
   select mp.* into m from pameran.master_produk mp
    where pameran.f_varian(mp.kode) && pameran.f_varian(v_kode)
       or pameran.f_varian(mp.isbn) && pameran.f_varian(v_kode)
-   order by mp.id limit 1;
+   order by
+     case
+       when pameran.f_norm_kode(mp.kode) = pameran.f_norm_kode(v_kode) then 0
+       when pameran.f_norm_kode(mp.isbn) = pameran.f_norm_kode(v_kode) then 1
+       when pameran.f_varian(mp.kode) && pameran.f_varian(v_kode) then 2
+       else 3
+     end,
+     mp.id
+   limit 1;
 
   -- Kode mungkin baru ada di tabel produk POS → selaraskan lalu cari lagi.
   if not found then
@@ -448,7 +460,15 @@ begin
     select mp.* into m from pameran.master_produk mp
      where pameran.f_varian(mp.kode) && pameran.f_varian(v_kode)
         or pameran.f_varian(mp.isbn) && pameran.f_varian(v_kode)
-     order by mp.id limit 1;
+     order by
+       case
+         when pameran.f_norm_kode(mp.kode) = pameran.f_norm_kode(v_kode) then 0
+         when pameran.f_norm_kode(mp.isbn) = pameran.f_norm_kode(v_kode) then 1
+         when pameran.f_varian(mp.kode) && pameran.f_varian(v_kode) then 2
+         else 3
+       end,
+       mp.id
+     limit 1;
   end if;
 
   if not found then
