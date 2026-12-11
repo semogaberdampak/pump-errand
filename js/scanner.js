@@ -132,11 +132,19 @@
       }
       qr = new Html5Qrcode('scanReader', cfg);
       await qr.start(
-        // Resolusi lebih tinggi: barcode 1D (garis tipis) butuh ketajaman
-        // lebih dari QR; kamera default 640×480 sering membuat garis kabur.
-        { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        // Objek kamera HANYA boleh berisi satu kunci (facingMode/deviceId).
+        // Resolusi kamera diletakkan di videoConstraints (argumen kedua),
+        // kalau tidak html5-qrcode menolak: "should have exactly 1 key".
+        { facingMode: 'environment' },
         {
           fps: 10,
+          // Resolusi lebih tinggi: barcode 1D (garis tipis) butuh ketajaman
+          // lebih dari QR; kamera default 640×480 sering membuat garis kabur.
+          videoConstraints: {
+            facingMode: 'environment',
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
           // Kotak lebar & pendek: bentuk barcode 1D (EAN/UPC pada buku).
           qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.92, 480)), height: Math.floor(Math.min(h * 0.45, 220)) }),
         },

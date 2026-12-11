@@ -282,8 +282,11 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
   for (const nama of ['QR_CODE', 'EAN_13', 'EAN_8', 'UPC_A', 'CODE_128', 'CODE_39']) {
     assert.ok(cfg.formatsToSupport.includes(fmt[nama]), 'format ' + nama + ' diminta');
   }
+  // Objek kamera hanya boleh 1 kunci; resolusi lewat videoConstraints.
+  assert.deepStrictEqual(Object.keys(cam), ['facingMode']);
   assert.strictEqual(cam.facingMode, 'environment');
-  assert.strictEqual(cam.width.ideal, 1280, 'kamera minta resolusi lebih tinggi untuk 1D');
+  assert.strictEqual(pindai.videoConstraints.width.ideal, 1280, 'kamera minta resolusi lebih tinggi untuk 1D');
+  assert.strictEqual(pindai.videoConstraints.facingMode, 'environment');
   const kotak = pindai.qrbox(360, 640);
   assert.ok(kotak.width > kotak.height, 'kotak pindai melebar untuk barcode 1D');
 
