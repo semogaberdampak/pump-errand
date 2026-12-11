@@ -214,6 +214,7 @@
           ada.tanggal = label;
           if (s.cabang) ada.cabang = s.cabang;
           berubah = true;
+        }
       });
 
       if (berubah) {
