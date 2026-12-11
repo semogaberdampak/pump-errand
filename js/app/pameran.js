@@ -15,6 +15,75 @@
   /* ================= SESI 2 — PAMERAN ================= */
   let hasilCariTimer = null;
 
+  /* ---- Diskon FIX semua produk (per pameran, per perangkat) ----
+     Saat checklist aktif, semua item di keranjang otomatis memakai diskon
+     yang dipilih, termasuk item yang ditambahkan pada transaksi berikutnya.
+     Saat dilepas, diskon semua item di keranjang kembali 0 (manual lagi). */
+  function diskonFixSetting() {
+    const v = S.evtId ? Store.getDiskonFix(S.evtId) : null;
+    return {
+      aktif: !!(v && v.aktif),
+      tipe: v && v.tipe === 'RUPIAH' ? 'RUPIAH' : 'PERSEN',
+      nilai: Math.max(0, Number(v && v.nilai) || 0),
+    };
+  }
+
+  function diskonBaru() {
+    const f = diskonFixSetting();
+    return f.aktif ? { diskonTipe: f.tipe, diskonNilai: f.nilai } : { diskonTipe: 'PERSEN', diskonNilai: 0 };
+  }
+
+  function infoDiskonFix() {
+    const f = diskonFixSetting();
+    const el = $('pmDiskonFixInfo');
+    const box = $('pmDiskonFix');
+    if (box) box.classList.toggle('on', f.aktif);
+    if (el) el.textContent = !f.aktif ? '' : (f.nilai
+      ? 'Aktif — semua item otomatis diskon ' + (f.tipe === 'RUPIAH' ? rupiah(f.nilai) : f.nilai + '%') + ' per item.'
+      : 'Aktif, tapi nilai diskon belum diisi.');
+  }
+
+  function renderDiskonFix() {
+    if (!$('pmDiskonFix')) return;
+    const f = diskonFixSetting();
+    $('pmDiskonFixCek').checked = f.aktif;
+    $('pmDiskonFixTipe').value = f.tipe;
+    $('pmDiskonFixNilai').value = f.nilai ? f.nilai : '';
+    infoDiskonFix();
+  }
+
+  function terapkanDiskonFixKeKeranjang() {
+    const d = diskonBaru();
+    S.keranjang.forEach((k) => { k.diskonTipe = d.diskonTipe; k.diskonNilai = d.diskonNilai; });
+  }
+
+  window.ubahDiskonFix = function (aktif) {
+    if (!S.evtId) return;
+    const f = diskonFixSetting();
+    Store.setDiskonFix(S.evtId, { aktif: !!aktif, tipe: f.tipe, nilai: f.nilai });
+    terapkanDiskonFixKeKeranjang();
+    renderDiskonFix();
+    renderKeranjang();
+  };
+
+  window.ubahDiskonFixTipe = function (tipe) {
+    if (!S.evtId) return;
+    const f = diskonFixSetting();
+    Store.setDiskonFix(S.evtId, { aktif: f.aktif, tipe: tipe === 'RUPIAH' ? 'RUPIAH' : 'PERSEN', nilai: f.nilai });
+    terapkanDiskonFixKeKeranjang();
+    renderDiskonFix();
+    renderKeranjang();
+  };
+
+  window.ubahDiskonFixNilai = function (nilai) {
+    if (!S.evtId) return;
+    const f = diskonFixSetting();
+    Store.setDiskonFix(S.evtId, { aktif: f.aktif, tipe: f.tipe, nilai: nilai === '' ? 0 : (parseFloat(nilai) || 0) });
+    terapkanDiskonFixKeKeranjang();
+    infoDiskonFix();   // tanpa renderDiskonFix(): jangan menulis ulang isian yang sedang diketik
+    renderKeranjang();
+  };
+
   function renderPameran() {
     if (!App.butuhEvent()) return;
     // Gerbang waktu: sesi pameran hanya terbuka pada rentang tanggal agenda
@@ -110,8 +179,12 @@
     if (!qty || qty < 1) { toast('Jumlah tidak valid', 'err'); return; }
     const ket = ($('pmCatatanItem').value || '').trim();
     const idx = S.keranjang.findIndex((k) => k.produk.kode === S.produkTerpilih.kode && k.catatan === ket);
-    if (idx >= 0) S.keranjang[idx].qty += qty;
-    else S.keranjang.push({ produk: S.produkTerpilih, qty, catatan: ket, diskonTipe: 'PERSEN', diskonNilai: 0 });
+    const dFix = diskonBaru();
+    if (idx >= 0) {
+      S.keranjang[idx].qty += qty;
+      S.keranjang[idx].diskonTipe = dFix.diskonTipe;
+      S.keranjang[idx].diskonNilai = dFix.diskonNilai;
+    } else S.keranjang.push(Object.assign({ produk: S.produkTerpilih, qty, catatan: ket }, dFix));
     const kodeTambah = S.produkTerpilih.kode;
     $('pmCatatanItem').value = '';
     S.produkTerpilih = null;
@@ -159,6 +232,7 @@
   function renderPanelTransaksi() {
     $('pmTrxBaru').style.display = S.trxAktif ? '' : 'none';
     $('pmBtnBaru').style.display = S.trxAktif ? 'none' : '';
+    renderDiskonFix();
     renderDock();
     $('pmJudulTrx').textContent = S.koreksiDari ? 'Koreksi Transaksi' : 'Transaksi Baru';
     const info = $('pmKoreksiInfo');
@@ -209,8 +283,12 @@
       return false;
     }
     const idx = S.keranjang.findIndex((k) => k.produk.kode === p.kode && !k.catatan);
-    if (idx >= 0) S.keranjang[idx].qty += 1;
-    else S.keranjang.push({ produk: p, qty: 1, catatan: '', diskonTipe: 'PERSEN', diskonNilai: 0 });
+    const dFix = diskonBaru();
+    if (idx >= 0) {
+      S.keranjang[idx].qty += 1;
+      S.keranjang[idx].diskonTipe = dFix.diskonTipe;
+      S.keranjang[idx].diskonNilai = dFix.diskonNilai;
+    } else S.keranjang.push(Object.assign({ produk: p, qty: 1, catatan: '' }, dFix));
     renderKeranjang();
     const qty = S.keranjang.filter((k) => k.produk.kode === p.kode).reduce((a, k) => a + k.qty, 0);
     const sisa = stokTersisa(p.kode);
@@ -268,8 +346,12 @@
   // Masukkan produk ke keranjang (baris yang sama bertambah qty); kembalikan total qty produk itu di keranjang
   function masukKeranjang(p, qty) {
     const idx = S.keranjang.findIndex((k) => k.produk.kode === p.kode && !k.catatan);
-    if (idx >= 0) S.keranjang[idx].qty += qty;
-    else S.keranjang.push({ produk: p, qty, catatan: '', diskonTipe: 'PERSEN', diskonNilai: 0 });
+    const dFix = diskonBaru();
+    if (idx >= 0) {
+      S.keranjang[idx].qty += qty;
+      S.keranjang[idx].diskonTipe = dFix.diskonTipe;
+      S.keranjang[idx].diskonNilai = dFix.diskonNilai;
+    } else S.keranjang.push(Object.assign({ produk: p, qty, catatan: '' }, dFix));
     return S.keranjang.filter((k) => k.produk.kode === p.kode).reduce((a, k) => a + k.qty, 0);
   }
 

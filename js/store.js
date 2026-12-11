@@ -23,6 +23,7 @@
      pameran.<id>.cekstatus   → status "Persiapan OK" (disimpan / dikoreksi)
      pameran.<id>.transaksi   → transaksi penjualan (sesi pameran)
      pameran.<id>.inputan     → input manual qty (sesi Penginputan)
+     pameran.<id>.diskonfix  → diskon FIX semua produk (transaksi, per perangkat)
    ============================================================ */
 (function (global) {
   'use strict';
@@ -295,7 +296,7 @@
 
   function hapusEvent(id) {
     setEvents(getEvents().filter((e) => e.id !== id));
-    ['stokawal', 'produkpameran', 'cek', 'cekstatus', 'transaksi', 'inputan'].forEach((k) =>
+    ['stokawal', 'produkpameran', 'cek', 'cekstatus', 'transaksi', 'inputan', 'diskonfix'].forEach((k) =>
       hapus(PREFIX + id + '.' + k)
     );
     if (getActiveId() === id) setActiveId(null);
@@ -339,6 +340,11 @@
 
   function getInputan(id) { return baca(getKey(id, 'inputan'), []); }
   function setInputan(id, list) { return tulis(getKey(id, 'inputan'), list); }
+
+  // Diskon FIX semua produk pada transaksi (per pameran, per perangkat):
+  // {aktif:boolean, tipe:'PERSEN'|'RUPIAH', nilai:number}; null = belum pernah diatur.
+  function getDiskonFix(id) { return baca(getKey(id, 'diskonfix'), null); }
+  function setDiskonFix(id, v) { return tulis(getKey(id, 'diskonfix'), v); }
 
   /* ---------------- Produk yang dibawa ke pameran (hasil sesi Persiapan) ---------------- */
   const normKode = (s) => String(s == null ? '' : s).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
@@ -421,6 +427,7 @@
     getCek, setCek, getCekStatus, setCekStatus,
     getTransaksi, setTransaksi, ubahTransaksi,
     getInputan, setInputan,
+    getDiskonFix, setDiskonFix,
     getProducts, setProducts, upsertProduct, findProduct,
     getProdukPameran, setProdukPameran, upsertProdukPameran, hapusProdukPameranLokal, findProdukPameran, normKode,
     unduhCSV,

@@ -445,3 +445,47 @@ test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', asy
   assert.doesNotThrow(() => w.App.suara.bangunkan());
   assert.strictEqual(w.App.suara.aktif(), false, 'tanpa AudioContext dianggap tidak aktif');
 });
+test('diskon FIX: checklist aktif → semua item + transaksi berikutnya otomatis diskon; lepas → kembali manual', async () => {
+  const w = await boot();
+  const { Store, App } = w;
+  w.buatEventBaru();
+  w.document.getElementById('evNama').value = 'Pameran Diskon FIX';
+  w.document.getElementById('evTanggal').value = Store.tglWIB();
+  w.simpanEventBaru();
+  const ev = Store.getActiveEvent();
+  Store.setProdukPameran(ev.id, [
+    { kode: 'DF01', nama: 'Buku DF Satu', harga: 10000, jumlah: 10 },
+    { kode: 'DF02', nama: 'Buku DF Dua', harga: 5000, jumlah: 10 },
+  ]);
+  await w.mulaiTransaksiBaru();
+  // Tetapkan diskon FIX 20% lalu centang checklist.
+  w.ubahDiskonFixNilai('20');
+  w.ubahDiskonFix(true);
+  assert.strictEqual(w.document.getElementById('pmDiskonFixCek').checked, true, 'checklist terisi');
+  assert.strictEqual(Store.getDiskonFix(ev.id).aktif, true);
+  // Semua jalur tambah item memakai diskon FIX: scan kode dan tambah manual.
+  App.tambahDariKode('DF01');
+  assert.strictEqual(App.state.keranjang[0].diskonTipe, 'PERSEN');
+  assert.strictEqual(App.state.keranjang[0].diskonNilai, 20);
+  w.pilihKode('DF02');
+  w.tambahKeKeranjang();
+  assert.strictEqual(App.state.keranjang.length, 2);
+  assert.strictEqual(App.state.keranjang[1].diskonNilai, 20);
+  assert.strictEqual(w.document.getElementById('pmTotRp').textContent, 'Rp 12.000', 'total sesudah diskon 20%');
+  assert.strictEqual(w.document.getElementById('pmDiskonRp').textContent, '− Rp 3.000');
+  // Simpan transaksi; checklist tetap terisi untuk transaksi selanjutnya.
+  w.document.getElementById('pmMetode').value = 'QRIS';
+  w.ubahMetode();
+  w.simpanTransaksi();
+  assert.strictEqual(App.state.trxAktif, false);
+  await w.mulaiTransaksiBaru();
+  assert.strictEqual(w.document.getElementById('pmDiskonFixCek').checked, true, 'checklist tetap terisi pada transaksi baru');
+  App.tambahDariKode('DF01');
+  assert.strictEqual(App.state.keranjang[0].diskonNilai, 20, 'transaksi berikutnya otomatis diskon 20%');
+  assert.strictEqual(w.document.getElementById('pmTotRp').textContent, 'Rp 8.000');
+  // Lepas checklist → diskon keranjang kembali 0 (manual lagi).
+  w.ubahDiskonFix(false);
+  assert.strictEqual(App.state.keranjang[0].diskonNilai, 0);
+  assert.strictEqual(w.document.getElementById('pmTotRp').textContent, 'Rp 10.000');
+  assert.strictEqual(Store.getDiskonFix(ev.id).aktif, false);
+});

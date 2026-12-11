@@ -176,6 +176,21 @@
         <button class="btn btn-pill btn-ghost btn-sm" onclick="batalTransaksi()">Batal</button>
       </div>
       <div class="info-banner" id="pmKoreksiInfo" style="display:none"></div>
+      <div class="diskon-fix" id="pmDiskonFix">
+        <label class="diskon-fix-check" for="pmDiskonFixCek">
+          <input type="checkbox" id="pmDiskonFixCek" onchange="ubahDiskonFix(this.checked)">
+          <span>Diskon FIX untuk semua produk</span>
+        </label>
+        <div class="diskon-fix-nilai">
+          <select id="pmDiskonFixTipe" onchange="ubahDiskonFixTipe(this.value)" aria-label="Jenis diskon FIX">
+            <option value="PERSEN">%</option>
+            <option value="RUPIAH">Rp</option>
+          </select>
+          <input type="number" id="pmDiskonFixNilai" min="0" step="any" inputmode="decimal" placeholder="mis. 20"
+                 oninput="ubahDiskonFixNilai(this.value)" aria-label="Nilai diskon FIX">
+        </div>
+        <p class="rekap-note" id="pmDiskonFixInfo"></p>
+      </div>
 
       <div class="card">
         <div class="card-body">
