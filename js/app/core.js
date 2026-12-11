@@ -27,7 +27,8 @@
 
   /* ---------------- Util ---------------- */
   const $ = (id) => document.getElementById(id);
-  const isAdmin = () => !!(S.user && S.user.role === 'ADMIN');
+  const isAdmin = () => !!(S.user && (S.user.role === 'ADMIN' || S.user.role === 'SUPERADMIN' || S.user.superadmin));
+  const isSuperAdmin = () => !!(S.user && S.user.superadmin);
 
   // Sesi, aktivitas, dan halaman terakhir (disimpan di perangkat)
   const K_AKTIF = 'pameran.aktifTerakhir';     // cap waktu aktivitas terakhir
@@ -156,6 +157,6 @@
     $, esc, rupiah, toast: window.toast,
     showModalBox, tutupModal,
     goScreen, toggleTheme, terapkanTheme,
-    butuhEvent, produkEvent, dalamPeriodeEvent, kodePendek, updateBadgeNav, isAdmin,
+    butuhEvent, produkEvent, dalamPeriodeEvent, kodePendek, updateBadgeNav, isAdmin, isSuperAdmin,
   });
 })(window.App = window.App || {});

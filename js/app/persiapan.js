@@ -306,7 +306,7 @@
     const btn = $('ppSimpan');
     btn.disabled = true; btn.textContent = 'Menyimpan…';
     try {
-      const r = await DB.simpanProdukPameran({ event: ev.nama, tgl: ev.tglMulai, kode: produkMaster.kode, harga, jumlah });
+      const r = await DB.simpanProdukPameran({ event: ev.nama, tgl: ev.tglMulai, kode: produkMaster.kode, harga, jumlah, cabang: ev.cabang || undefined });
       Store.upsertProdukPameran(S.evtId, r.produk);
       versiLokalPP++;
       tutupModal();
@@ -343,7 +343,7 @@
     const ev = Store.getActiveEvent();
     if (!ev || !kodeHapusPP) return;
     try {
-      await DB.hapusProdukPameran({ event: ev.nama, tgl: ev.tglMulai, kode: kodeHapusPP });
+      await DB.hapusProdukPameran({ event: ev.nama, tgl: ev.tglMulai, kode: kodeHapusPP, cabang: ev.cabang || undefined });
       Store.hapusProdukPameranLokal(S.evtId, kodeHapusPP);
       versiLokalPP++;
       tutupModal();

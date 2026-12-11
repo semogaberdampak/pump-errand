@@ -90,12 +90,14 @@
     sesiHabis = false;
     try {
       const antre = baca().filter((o) => !o.gagal && milikSaya(o));
+      const evAktif = Store.getActiveEvent();
+      const cabangAktif = evAktif ? (evAktif.cabang || '') : '';
       for (const op of antre) {
         try {
           if (op.aksi === 'simpan') {
-            await DB.simpanTransaksiPameran({ event: op.event, tgl: op.tgl, trx: op.payload.trx });
+            await DB.simpanTransaksiPameran({ event: op.event, tgl: op.tgl, trx: op.payload.trx, cabang: cabangAktif });
           } else {
-            await DB.batalkanTransaksiPameran({ event: op.event, tgl: op.tgl, id: op.payload.id, alasan: op.payload.alasan });
+            await DB.batalkanTransaksiPameran({ event: op.event, tgl: op.tgl, id: op.payload.id, alasan: op.payload.alasan, cabang: cabangAktif });
           }
           buangOp(op.qid);
           // Beri tahu perangkat lain di cabang ini agar langsung menarik data.
@@ -120,7 +122,7 @@
     tarikJalan = true;
     const mulai = Date.now();
     try {
-      const server = await DB.getTransaksiPameran({ event: ev.nama, tgl: ev.tglMulai });
+      const server = await DB.getTransaksiPameran({ event: ev.nama, tgl: ev.tglMulai, cabang: ev.cabang || undefined });
       terakhirTarik = Date.now();
       const tertunda = new Set(baca().filter((o) => o.evId === ev.id).map((o) => o.trxId));
       const list = Store.getTransaksi(ev.id);

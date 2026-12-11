@@ -92,7 +92,7 @@
   async function gabungEventServer(ev, diam) {
     if (!ev || !window.DB || !DB.gabungEvent) return ev;
     try {
-      const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
+      const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai, cabang: ev.cabang || undefined });
       if (!r || !r.tglMulai) return ev;
       // Agenda baru / periode melebar → beri tahu perangkat lain di cabang ini.
       if (window.Realtime && (!r.sudahAda || r.diperluas)) Realtime.kirim('agenda', { event: ev.nama });
@@ -112,6 +112,17 @@
       }
       return Store.getEvents().find((x) => x.id === ev.id) || ev;
     } catch (err) {
+      if (/sudah dihapus/.test(err.message)) {
+        const k = kunciAgenda(ev.nama);
+        const dihapusLokal = Store.baca(K_EVENT_HAPUS, []);
+        if (dihapusLokal.indexOf(k) < 0) { dihapusLokal.push(k); Store.tulis(K_EVENT_HAPUS, dihapusLokal); }
+        Store.hapusEvent(ev.id);
+        try { Sync.buangEvent(ev.id); } catch (e) { console.warn(e); }
+        if (S.evtId === ev.id) { S.evtId = null; const info = $('homeEventInfo'); if (info) info.textContent = ''; }
+        renderHome();
+        if (!diam) toast('Pameran ini sudah dihapus di server', 'error');
+        return null;
+      }
       console.warn('Gabung agenda pameran gagal:', err.message);
       return ev;
     }
@@ -134,17 +145,48 @@
     try {
       const server = await DB.daftarEvent();
       const daftar = Store.getEvents().slice();
-      const dihapus = new Set(daftarEventDihapus());
-      const peta = new Map();
-      (server || []).forEach((s) => { if (s && s.nama) peta.set(kunciAgenda(s.nama), s); });
+      const dihapusLokal = new Set(daftarEventDihapus());
+      // Tarik tombstone mutlak dari server (best-effort; bila RPC belum ada di server lama, lewati)
+      let tombs = [];
+      if (DB.daftarEventDihapus) {
+        try { tombs = await DB.daftarEventDihapus(); } catch (e) { console.warn('Tarik tombstone server gagal:', e.message); }
+      }
+      const tombKeys = new Set();
+      (Array.isArray(tombs) ? tombs : []).forEach((t) => {
+        if (t && t.nama) tombKeys.add((t.cabang || '') + '::' + kunciAgenda(t.nama));
+      });
+      const isTombstone = (ev) => {
+        const kn = kunciAgenda(ev.nama);
+        if (dihapusLokal.has(kn) || tombKeys.has('::' + kn) || tombKeys.has((ev.cabang || '') + '::' + kn)) return true;
+        // cocokkan lintas format: ev tanpa cabang cocok dgn tombstone cabang apa pun ber-nama sama
+        for (const key of tombKeys) {
+          const parts = key.split('::');
+          if (parts[1] === kn && (!ev.cabang || !parts[0] || ev.cabang === parts[0])) return true;
+        }
+        return false;
+      };
+      const peta = new Map();      (server || []).forEach((s) => { if (s && s.nama) peta.set(kunciAgenda(s.nama), s); });
+
+      // 0. Purge event lokal yang sudah dihapus mutlak di server — JANGAN daftarkan ulang.
+      let berubah = false;
+      for (let i = daftar.length - 1; i >= 0; i--) {
+        if (isTombstone(daftar[i])) {
+          const ev = daftar[i];
+          Store.hapusEvent(ev.id);
+          try { Sync.buangEvent(ev.id); } catch (e) { console.warn(e); }
+          if (S.evtId === ev.id) { S.evtId = null; }
+          daftar.splice(i, 1);
+          berubah = true;
+        }
+      }
 
       // 1. Agenda yang hanya ada di perangkat ini → daftarkan ke server agar
       //    perangkat lain ikut melihatnya.
       for (const ev of daftar) {
         const k = kunciAgenda(ev.nama);
-        if (peta.has(k) || dihapus.has(k)) continue;
+        if (peta.has(k) || isTombstone(ev)) continue;
         try {
-          const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
+          const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai, cabang: ev.cabang || undefined });
           if (r && r.tglMulai) peta.set(k, r);
         } catch (err) {
           console.warn('Daftarkan agenda ke server gagal:', err.message);
@@ -152,26 +194,26 @@
       }
 
       // 2. Agenda dari server → tambahkan (atau perbarui periodenya) di sini.
-      let berubah = false;
       peta.forEach((s, k) => {
-        if (dihapus.has(k)) return;
+        if (dihapusLokal.has(k)) return;
         const mulai = s.tglMulai;
         const selesai = s.tglSelesai || s.tglMulai;
         const label = labelRentang(mulai, selesai);
-        const ada = daftar.find((ev) => kunciAgenda(ev.nama) === k);
+        const ada = daftar.find((ev) => kunciAgenda(ev.nama) === k && (!ev.cabang || !s.cabang || ev.cabang === s.cabang));
         if (!ada) {
           daftar.push({
             id: Store.uid(), nama: s.nama || k, tanggal: label,
             tglMulai: mulai, tglSelesai: selesai, catatan: '',
             dibuat: s.dibuat || new Date().toISOString(), selesai: null, dariServer: true,
+            cabang: s.cabang || undefined,
           });
           berubah = true;
-        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label) {
+        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label || (s.cabang && ada.cabang !== s.cabang)) {
           ada.tglMulai = mulai;
           ada.tglSelesai = selesai;
           ada.tanggal = label;
+          if (s.cabang) ada.cabang = s.cabang;
           berubah = true;
-        }
       });
 
       if (berubah) {
@@ -212,22 +254,46 @@
       </div>`);
   };
 
-  window.konfirmasiHapusEvent = function (id) {
+  window.konfirmasiHapusEvent = async function (id) {
     if (!App.isAdmin()) { tutupModal(); toast('Hanya Admin yang dapat menghapus pameran', 'error'); return; }
-    // Catat judulnya agar agenda yang sudah dihapus tidak muncul lagi saat
-    // daftar agenda ditarik ulang dari server.
     const evHapus = Store.getEvents().find((e) => e.id === id);
-    if (evHapus) {
-      const k = kunciAgenda(evHapus.nama);
-      const dihapus = daftarEventDihapus();
-      if (dihapus.indexOf(k) < 0) { dihapus.push(k); Store.tulis(K_EVENT_HAPUS, dihapus); }
+    if (!evHapus) { Store.hapusEvent(id); try { Sync.buangEvent(id); } catch (e) { console.warn(e); } if (S.evtId === id) { S.evtId = null; const info = $('homeEventInfo'); if (info) info.textContent = ''; } renderHome(); tutupModal(); toast('Pameran dihapus', 'ok'); return; }
+    // Panggil RPC server dulu (hapusEvent) sebelum purge lokal mutlak
+    let serverOk = false;
+    let serverErr = '';
+    try {
+      // Jika DB.hapusEvent ada (schema baru sudah dijalankan), gunakan RPC
+      await DB.hapusEvent({ event: evHapus.nama, cabang: evHapus.cabang || undefined });
+      serverOk = true;
+    } catch (err) {
+      serverErr = err.message || '';
+      // Jika tombstone/terdahulu di server atau offline/schema belum diperbarui,
+      // tetap lakukan purge lokal dengan tombstone lokal untuk keamanan perangkat ini.
+      if (/sudah dihapus|tidak ditemukan|tidak memiliki/.test(serverErr)) {
+        // Sudah mutlak di server → jalur purge lokal saja
+        serverOk = true;
+      }
     }
-    Store.hapusEvent(id);
-    try { Sync.buangEvent(id); } catch (e) { console.warn(e); }
-    if (S.evtId === id) { S.evtId = null; $('homeEventInfo').textContent = ''; }
-    renderHome();
+    // Jalur purge lokal (akan tetap berjalan, baik server sukses maupun fallback lokal)
+    if (serverOk) {
+      Store.hapusEvent(evHapus.id);
+      try { Sync.buangEvent(evHapus.id); } catch (e) { console.warn(e); }
+      if (S.evtId === evHapus.id) { S.evtId = null; const info = $('homeEventInfo'); if (info) info.textContent = ''; }
+      renderHome();
+      if (serverOk && !/gagal/.test(serverErr.toLowerCase())) {
+        toast('Pameran dihapus', 'ok');
+      } else {
+        toast('Pameran dihapus di perangkat ini. Gagal server: ' + serverErr, 'error');
+      }
+    } else {
+      // fallback: hanya purge lokal, beri tahu user status
+      Store.hapusEvent(evHapus.id);
+      try { Sync.buangEvent(evHapus.id); } catch (e) { console.warn(e); }
+      if (S.evtId === evHapus.id) { S.evtId = null; const info = $('homeEventInfo'); if (info) info.textContent = ''; }
+      renderHome();
+      toast('Pameran dihapus di perangkat ini. Jalankan ulang schema.sql di Supabase asli untuk menghapus mutlak di server.', 'error');
+    }
     tutupModal();
-    toast('Pameran dihapus', 'ok');
   };
 
   window.selesaiEvent = function (id) {

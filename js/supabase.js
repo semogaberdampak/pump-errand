@@ -211,7 +211,7 @@
     }
     const s = getSession() || {};
     setSession(Object.assign({}, s, {
-      user: { email: profil.email, nama: profil.nama, cabang: profil.cabang, role: profil.role },
+      user: { email: profil.email, nama: profil.nama, cabang: profil.cabang, role: profil.role, superadmin: profil.superadmin, role_pos: profil.role_pos || '' },
     }));
     return getSession().user; // {email, nama, cabang, role}
   }
@@ -244,6 +244,9 @@
   /* Agenda pameran: identitas bersama antar perangkat (judul + cabang) */
   const gabungEvent = (p) => call('gabungEvent', p);   // {event, tgl, tglSelesai} → {nama, tglMulai, tglSelesai, sudahAda, diperluas}
   const daftarEvent = () => call('daftarEvent');        // → [{nama, tglMulai, tglSelesai, dibuat}]
+  const daftarEventDihapus = () => call('daftarEventDihapus');
+  const hapusEvent = (p) => call('hapusEvent', p);
+
 
   /* Persiapan & Pameran: master_produk → produk_pameran */
   const getProdukPameran = (p) => call('getProdukPameran', p);           // {event, tgl} → [{kode,nama,harga,jumlah}]
@@ -259,8 +262,9 @@
     getUrl, getKey: () => SUPABASE_ANON_KEY, getSession, setSession, call,
     login, logout,
     listUsers, runTest,
-    cariMaster, gabungEvent, daftarEvent,
+    cariMaster, gabungEvent, daftarEvent, daftarEventDihapus, hapusEvent,
     getProdukPameran, simpanProdukPameran, hapusProdukPameran,
     getTransaksiPameran, simpanTransaksiPameran, batalkanTransaksiPameran,
+    hapusEvent, daftarEventDihapus,
   };
 })(window);

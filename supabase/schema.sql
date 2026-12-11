@@ -123,6 +123,26 @@ create table if not exists pameran.event (
   constraint event_rentang check (tgl_selesai >= tgl_mulai)
 );
 
+-- Tombstone: catat DELETE fisik di Supabase (termasuk dari SQL Editor)
+-- agar tidak bisa dikembalikan/ditolak ulang saat refresh/write-back.
+create table if not exists pameran.event_dihapus (
+  event_norm text not null,
+  cabang     text not null,
+  nama       text not null default '',
+  dihapus_pada timestamptz not null default now(),
+  primary key (event_norm, cabang)
+);
+create or replace function pameran.f_tombstone_event() returns trigger language plpgsql as $$
+begin
+  insert into pameran.event_dihapus(event_norm,cabang,nama)
+    values (old.event_norm, old.cabang, old.nama)
+  on conflict (event_norm, cabang) do nothing;
+  return old;
+end $$
+;
+drop trigger if exists trg_event_dihapus on pameran.event;
+create trigger trg_event_dihapus after delete on pameran.event for each row execute function pameran.f_tombstone_event();
+
 -- Produk yang dibawa ke pameran (dulu sheet produk_pameran_<tanggal>)
 create table if not exists pameran.produk_pameran (
   id          bigserial primary key,
@@ -195,6 +215,7 @@ select pameran.f_norm_event(x.event), x.cabang, min(x.event), min(x.tgl), max(x.
     union all
     select event, cabang, tgl from pameran.transaksi
   ) x
+ where not exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(x.event) and d.cabang = x.cabang)
  group by pameran.f_norm_event(x.event), x.cabang
 on conflict (event_norm, cabang) do nothing;
 
@@ -211,6 +232,7 @@ declare
   e pameran.event%rowtype;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
+  if exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(v_event) and d.cabang = v_cabang) then raise exception 'Pameran % sudah dihapus dan tidak dapat dipakai lagi', v_event; end if;
   select * into e from pameran.event
    where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
   if found then return e; end if;
@@ -244,6 +266,7 @@ begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
   if selesai < mulai then raise exception 'Tanggal selesai tidak boleh sebelum tanggal mulai'; end if;
   if selesai - mulai > 366 then raise exception 'Periode pameran maksimal 366 hari'; end if;
+  if exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(v_event) and d.cabang = v_cabang) then raise exception 'Pameran % sudah dihapus dan tidak dapat dipakai lagi', v_event; end if;
 
   select * into e from pameran.event
    where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
@@ -284,12 +307,69 @@ declare
   hasil jsonb;
 begin
   select coalesce(jsonb_agg(jsonb_build_object(
-           'nama', nama, 'tglMulai', tgl_mulai, 'tglSelesai', tgl_selesai, 'dibuat', dibuat)
-           order by tgl_mulai desc, nama), '[]'::jsonb)
+           'cabang', cabang, 'nama', nama, 'tglMulai', tgl_mulai, 'tglSelesai', tgl_selesai, 'dibuat', dibuat)
+           order by cabang, tgl_mulai desc, nama), '[]'::jsonb)
     into hasil
     from pameran.event
-   where cabang = v_cabang;
+   where cabang = v_cabang and not exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(nama) and d.cabang = cabang);
   return hasil;
+end $$;
+
+create or replace function pameran.f_daftar_semua_event() returns jsonb
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  hasil jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'cabang', cabang, 'nama', nama, 'tglMulai', tgl_mulai, 'tglSelesai', tgl_selesai, 'dibuat', dibuat)
+           order by cabang, tgl_mulai desc, nama), '[]'::jsonb)
+    into hasil
+    from pameran.event
+   where not exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(nama) and d.cabang = cabang);
+  return hasil;
+end $$
+;
+
+create or replace function pameran.f_daftar_dihapus(p_cabang text) returns jsonb
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  hasil jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'cabang', cabang, 'nama', nama, 'dihapusPada', dihapus_pada)
+           order by dihapus_pada desc), '[]'::jsonb)
+    into hasil
+    from pameran.event_dihapus
+   where v_cabang = '' or cabang = v_cabang;
+  return hasil;
+end $$
+;
+
+-- Hapus pameran secara mutlak: catat tombstone, buang produk pameran,
+-- lalu DELETE baris event (trigger ikut mencatat). Transaksi dipertahankan
+-- sebagai bukti — tidak dihapus diam-diam.
+create or replace function pameran.f_hapus_event(p_event text, p_cabang text, p_user text)
+returns jsonb
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  v_event text := btrim(coalesce(p_event, ''));
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  v_norm text := pameran.f_norm_event(v_event);
+begin
+  if v_event = '' then raise exception 'Judul pameran kosong'; end if;
+  if not exists (select 1 from pameran.event where event_norm = v_norm and cabang = v_cabang) then
+    if exists (select 1 from pameran.event_dihapus where event_norm = v_norm and cabang = v_cabang) then
+      return jsonb_build_object('dihapus', v_event, 'cabang', v_cabang, 'sudah', true);
+    end if;
+    raise exception 'Pameran tidak ditemukan di server';
+  end if;
+  insert into pameran.event_dihapus(event_norm, cabang, nama) values (v_norm, v_cabang, v_event)
+    on conflict (event_norm, cabang) do nothing;
+  delete from pameran.produk_pameran where event_norm = v_norm and cabang = v_cabang;
+  delete from pameran.event where event_norm = v_norm and cabang = v_cabang;
+  perform pameran.f_catat('hapusEvent', v_event || ' ' || v_cabang || ' oleh ' || coalesce(p_user, ''));
+  return jsonb_build_object('dihapus', v_event, 'cabang', v_cabang, 'sudah', false);
 end $$;
 
 create table if not exists pameran.log_aktivitas (
@@ -888,7 +968,11 @@ end $$;
 -- Bila nama peran POS Anda lain (mis. "Pemilik Toko"), ubah pola di bawah.
 create or replace function pameran.f_peran_admin(p_role text) returns boolean
 language sql immutable as $$
-  select coalesce(p_role, '') ~* '(admin|owner|manajer|manager|supervisor)'
+  select coalesce(p_role, '') ~* '(admin|owner|manajer|manager|supervisor|superadmin)'
+$$;
+create or replace function pameran.f_peran_superadmin(p_role text) returns boolean
+language sql immutable as $$
+  select coalesce(p_role, '') ~* '(superadmin|super[_-]?admin|super admin)'
 $$;
 
 -- Identitas pemanggil, dari klaim JWT yang disetel PostgREST.
@@ -898,6 +982,7 @@ declare
   v_klaim jsonb;
   v_sub text;
   v_admin boolean;
+  v_super boolean;
   r record;
 begin
   begin
@@ -933,14 +1018,16 @@ begin
   end if;
 
   v_admin := pameran.f_peran_admin(r.role_pos);
-  if not v_admin and r.cabang_id is null then
+  v_super := coalesce(r.role_pos, '') ~* '(superadmin|super[_-]?admin|super admin)';
+  if not v_admin and not v_super and r.cabang_id is null then
     raise exception 'Akun belum ditetapkan ke cabang mana pun di POS';
   end if;
 
   return jsonb_build_object(
     'id', r.id, 'email', coalesce(r.email, ''), 'nama', r.nama,
     'cabang', r.cabang, 'cabang_id', r.cabang_id,
-    'role', case when v_admin then 'ADMIN' else 'USER' end);
+    'role', case when v_admin then 'ADMIN' else 'USER' end,
+    'superadmin', coalesce(v_super, false), 'role_pos', coalesce(r.role_pos, ''));
 end $$;
 
 -- Daftar pengguna POS (baca saja; akun dibuat di aplikasi POS).
@@ -953,6 +1040,7 @@ begin
            'nama', coalesce(p.full_name, ''),
            'cabang', coalesce(b.name, 'Semua cabang'),
            'role', case when pameran.f_peran_admin(rn.name) then 'ADMIN' else 'USER' end,
+           'superadmin', pameran.f_peran_superadmin(rn.name),
            'role_pos', coalesce(rn.name, ''),
            'aktif', p.is_active) order by p.full_name, u.email),
          '[]'::jsonb)
@@ -998,16 +1086,26 @@ declare
   akun jsonb;
   email text;
   peran text;
+  v_super boolean;
   cabang text;
 begin
   akun := pameran.f_akun();
   email := akun->>'email';
   peran := akun->>'role';
+  v_super := coalesce((akun->>'superadmin')::boolean, false);
 
   if a = 'profilSaya' then
     return akun;
   end if;
   if a in ('listUsers', 'test') and peran <> 'ADMIN' then
+    raise exception 'Halaman khusus Admin';
+  end if;
+
+  if a = 'hapusEvent' and peran <> 'ADMIN' then
+    raise exception 'Hanya Admin yang boleh menghapus pameran';
+  end if;
+
+  if a = 'daftarEventDihapus' and peran <> 'ADMIN' then
     raise exception 'Halaman khusus Admin';
   end if;
 
@@ -1021,7 +1119,12 @@ begin
     when 'listUsers' then return pameran.f_list_users();
     when 'test' then return pameran.f_test(p->>'name');
     when 'cariMaster' then return pameran.cari_master(p->>'q', coalesce((p->>'exact')::boolean, false));
-    when 'daftarEvent' then return pameran.f_daftar_event(cabang);
+    when 'daftarEvent' then
+      return case when v_super then pameran.f_daftar_semua_event() else pameran.f_daftar_event(cabang) end;
+    when 'daftarEventDihapus' then
+      return pameran.f_daftar_dihapus(case when v_super then '' else cabang end);
+    when 'hapusEvent' then
+      return pameran.f_hapus_event(p->>'event', cabang, email);
     when 'gabungEvent' then
       -- Identitas agenda = judul + cabang. Semua perangkat dengan akun/cabang
       -- sama otomatis memakai satu agenda (dan satu periode) yang sama.
@@ -1071,6 +1174,7 @@ as $$ select pameran.rpc_call(p_action, p_payload) $$;
 
 alter table pameran.master_produk    enable row level security;
 alter table pameran.event            enable row level security;
+alter table pameran.event_dihapus   enable row level security;
 alter table pameran.produk_pameran   enable row level security;
 alter table pameran.transaksi        enable row level security;
 alter table pameran.transaksi_item   enable row level security;
@@ -1082,6 +1186,7 @@ revoke all on table pameran.produk_pameran   from anon, authenticated;
 revoke all on table pameran.transaksi        from anon, authenticated;
 revoke all on table pameran.transaksi_item   from anon, authenticated;
 revoke all on table pameran.log_aktivitas    from anon, authenticated;
+revoke all on table pameran.event_dihapus    from anon, authenticated;
 revoke all on sequence pameran.master_produk_id_seq, pameran.produk_pameran_id_seq,
   pameran.transaksi_item_id_seq, pameran.log_aktivitas_id_seq from anon, authenticated;
 
@@ -1106,6 +1211,10 @@ revoke execute on function pameran.f_catat(text, text) from public, anon, authen
 revoke execute on function pameran.f_event_row(text, text, date) from public, anon, authenticated;
 revoke execute on function pameran.f_gabung_event(text, text, date, date, text) from public, anon, authenticated;
 revoke execute on function pameran.f_daftar_event(text) from public, anon, authenticated;
+revoke execute on function pameran.f_peran_superadmin(text) from public, anon, authenticated;
+revoke execute on function pameran.f_daftar_semua_event() from public, anon, authenticated;
+revoke execute on function pameran.f_daftar_dihapus(text) from public, anon, authenticated;
+revoke execute on function pameran.f_hapus_event(text, text, text) from public, anon, authenticated;
 revoke execute on function pameran.f_get_produk_pameran(text, text, date) from public, anon, authenticated;
 revoke execute on function pameran.f_simpan_produk_pameran(text, text, date, text, jsonb, jsonb, text) from public, anon, authenticated;
 revoke execute on function pameran.f_hapus_produk_pameran(text, text, date, text) from public, anon, authenticated;

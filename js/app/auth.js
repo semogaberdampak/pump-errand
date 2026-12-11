@@ -17,9 +17,9 @@
     // Add logged-in class to show navigation bar
     document.body.classList.add('logged-in');
     const navAdmin = $('navAdminBtn');
-    if (navAdmin) navAdmin.style.display = user.role === 'ADMIN' ? '' : 'none';
+    if (navAdmin) navAdmin.style.display = (user.role === 'ADMIN' || user.role === 'SUPERADMIN' || user.superadmin) ? '' : 'none';
     const chip = $('admRoleChip');
-    if (chip) chip.textContent = user.role;
+    if (chip) chip.textContent = user.superadmin ? 'SUPERADMIN' : user.role;
     App.isiDbUrl();
     $('homeEventInfo').textContent = user.cabang + ' · ' + user.nama;
     goScreen('home');
