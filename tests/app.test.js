@@ -143,6 +143,9 @@ test('buat pameran → persiapan → transaksi tersimpan', async () => {
   // 5. Sesi Penginputan memakai modul produk yang sama (produkEvent lintas modul)
   w.goScreen('penginputan');
   assert.ok(w.document.getElementById('scr-penginputan').classList.contains('active'), 'masuk sesi Penginputan');
+  // Rekap Akhir harus jadi kartu pertama pada tab Penginputan.
+  const judulPertama = w.document.querySelector('#scr-penginputan .screen-body .card .card-title');
+  assert.strictEqual(judulPertama.textContent.trim(), 'Rekap Akhir', 'Rekap Akhir di urutan paling atas');
   w.tampilkanRekapTable();
   const rekap = w.document.getElementById('modalIsi').innerHTML;
   assert.ok(rekap.includes('LB0001'), 'rekap memuat produk yang dibawa');

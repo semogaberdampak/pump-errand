@@ -241,6 +241,9 @@
   /* ---------------- Master produk ---------------- */
   const cariMaster = (p) => call('cariMaster', p);    // {q, exact?} → {exact, hasil[]}
 
+  /* Agenda pameran: identitas bersama antar perangkat (judul + cabang) */
+  const gabungEvent = (p) => call('gabungEvent', p);   // {event, tgl, tglSelesai} → {nama, tglMulai, tglSelesai, sudahAda, diperluas}
+
   /* Persiapan & Pameran: master_produk → produk_pameran */
   const getProdukPameran = (p) => call('getProdukPameran', p);           // {event, tgl} → [{kode,nama,harga,jumlah}]
   const simpanProdukPameran = (p) => call('simpanProdukPameran', p);     // {event, tgl, kode, harga, jumlah}
@@ -255,7 +258,7 @@
     getUrl, getSession, setSession, call,
     login, logout,
     listUsers, runTest,
-    cariMaster,
+    cariMaster, gabungEvent,
     getProdukPameran, simpanProdukPameran, hapusProdukPameran,
     getTransaksiPameran, simpanTransaksiPameran, batalkanTransaksiPameran,
   };

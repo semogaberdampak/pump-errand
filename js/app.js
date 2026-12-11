@@ -22,6 +22,11 @@
     if (Store.siap) { try { await Store.siap; } catch (e) { console.warn('Muat penyimpanan gagal:', e); } }
 
     pulihSesi(); // gate RBAC + auto logout + pulihkan pameran aktif & halaman terakhir
+
+    // Selaraskan agenda yang sedang aktif dengan server: semua perangkat dengan
+    // akun & cabang sama harus memakai satu pameran dan satu periode tanggal.
+    if (App.state.evtId && App.gabungEventServer) App.gabungEventServer(Store.getActiveEvent(), true);
+
     if (App.pasangScanGun) App.pasangScanGun(); // scan gun (keyboard wedge) bekerja tanpa fokus ke kolom cari
 
     // Shortcut: "/" fokus ke kolom cari, Esc tutup modal, Ctrl+Shift+T tema, Ctrl+Shift+L logout
@@ -51,6 +56,12 @@
     Sync.onTick = function () {
       if (document.querySelector('#scr-pameran.active')) return Sync.tarik(Store.getActiveEvent());
     };
+    // Kembali ke aplikasi (layar dinyalakan / jendela difokuskan) → kirim
+    // antrean lalu tarik transaksi terbaru dari perangkat lain.
+    window.addEventListener('focus', function () {
+      Sync.flush();
+      if (Sync.onTick) Sync.onTick();
+    });
     Sync.mulaiOtomatis();
 
     // Klik luar modal menutup

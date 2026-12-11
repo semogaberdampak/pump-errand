@@ -131,6 +131,14 @@
   }
 
   function produkEvent() { return S.evtId ? Store.getProdukPameran(S.evtId) : []; }
+
+  // Transaksi hanya boleh dicatat pada periode pameran yang disetel pengguna
+  // sejak awal. Acuan tanggal = WIB, sama dengan validasi di server.
+  function dalamPeriodeEvent(ev) {
+    if (!ev || !ev.tglMulai) return true;
+    const hari = Store.tglWIB();
+    return hari >= ev.tglMulai && hari <= (ev.tglSelesai || ev.tglMulai);
+  }
   const kodePendek = (id) => String(id).slice(-6).toUpperCase();
   function updateBadgeNav() {
     const b = $('badgePameran');
@@ -147,6 +155,6 @@
     $, esc, rupiah, toast: window.toast,
     showModalBox, tutupModal,
     goScreen, toggleTheme, terapkanTheme,
-    butuhEvent, produkEvent, kodePendek, updateBadgeNav, isAdmin,
+    butuhEvent, produkEvent, dalamPeriodeEvent, kodePendek, updateBadgeNav, isAdmin,
   });
 })(window.App = window.App || {});

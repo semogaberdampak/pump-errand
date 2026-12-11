@@ -117,8 +117,8 @@ after(async () => {
 test('skema, RLS, dan hak akses terpasang', async () => {
   const t = await q(`select relname, relrowsecurity from pg_class
                       where relnamespace = 'pameran'::regnamespace
-                        and relname in ('master_produk','transaksi','transaksi_item','log_aktivitas')`);
-  assert.equal(t.rows.length, 4);
+                        and relname in ('master_produk','event','transaksi','transaksi_item','log_aktivitas')`);
+  assert.equal(t.rows.length, 5);
   t.rows.forEach((r) => assert.equal(r.relrowsecurity, true, r.relname + ' tanpa RLS'));
 
   const tbl = await q(`select has_table_privilege('authenticated', 'pameran.transaksi', 'select') as bisa`);
@@ -371,7 +371,7 @@ test('transaksi: validasi, diskon, idempotensi, dan pembacaan', async () => {
   // Non-tunai: bayar dipaksa sama dengan total
   const qris = await rpc('simpanTransaksiPameran', {
     event: 'Pameran Buku', tgl: '2026-11-14',
-    trx: { id: 'TRX-QRIS01', metode: 'QRIS', bayar: 1,
+    trx: { id: 'TRX-QRIS01', waktu: '2026-11-14T11:00:00+07:00', metode: 'QRIS', bayar: 1,
       items: [{ kode: 'BK-002', harga: 50000, qty: 1, diskonTipe: 'PERSEN', diskonNilai: 0 }] },
   }, U_A);
   assert.equal(qris.total, 50000);
@@ -415,7 +415,7 @@ test('pembatalan: alasan, kepemilikan, cakupan cabang, dan idempotensi', async (
 test('koreksi: transaksi lama otomatis BATAL dan tertaut', async () => {
   const r = await rpc('simpanTransaksiPameran', {
     event: 'Pameran Buku', tgl: '2026-11-14',
-    trx: { id: 'TRX-KOREKSI1', metode: 'QRIS', menggantikan: 'TRX-QRIS01',
+    trx: { id: 'TRX-KOREKSI1', waktu: '2026-11-14T12:00:00+07:00', metode: 'QRIS', menggantikan: 'TRX-QRIS01',
       items: [{ kode: 'BK-002', harga: 45000, qty: 1, diskonTipe: 'PERSEN', diskonNilai: 0 }] },
   }, U_A);
   assert.equal(r.total, 45000);
@@ -428,6 +428,68 @@ test('koreksi: transaksi lama otomatis BATAL dan tertaut', async () => {
 
   const baru = await q('select menggantikan from pameran.transaksi where id = $1', ['TRX-KOREKSI1']);
   assert.equal(baru.rows[0].menggantikan, 'TRX-QRIS01');
+});
+
+test('agenda pameran: satu identitas untuk banyak perangkat, periode membatasi transaksi', async () => {
+  // Perangkat A mendaftarkan periode pameran 1–3 Des 2026.
+  let g = await rpc('gabungEvent', { event: 'Pameran Des', tgl: '2026-12-01', tglSelesai: '2026-12-03' }, U_A);
+  assert.equal(g.tglMulai, '2026-12-01');
+  assert.equal(g.tglSelesai, '2026-12-03');
+  assert.equal(g.sudahAda, false, 'agenda baru didaftarkan');
+
+  // Perangkat B (akun/cabang sama) membuka agenda dengan judul beda spasi/huruf
+  // dan tanggal lokal yang berbeda — tetap agenda yang SAMA, bukan pecahan baru.
+  g = await rpc('gabungEvent', { event: '  pameran   des ', tgl: '2026-12-02', tglSelesai: '2026-12-02' }, U_C);
+  assert.equal(g.sudahAda, true);
+  assert.equal(g.tglMulai, '2026-12-01', 'periode tidak menyempit');
+  assert.equal(g.tglSelesai, '2026-12-03');
+
+  // Produk yang disimpan perangkat A terlihat di perangkat B walau tanggal kiriman beda.
+  await rpc('simpanProdukPameran',
+    { event: 'Pameran Des', tgl: '2026-12-01', kode: 'BK-002', harga: 50000, jumlah: 7 }, U_A);
+  const daftar = await rpc('getProdukPameran', { event: 'pameran des', tgl: '2026-12-02' }, U_C);
+  assert.deepEqual(daftar.map((p) => p.kode), ['BK-002']);
+  assert.equal(daftar[0].jumlah, 7);
+
+  // Transaksi perangkat B (2 Des) terbaca dari perangkat A yang membuka 1 Des.
+  await rpc('simpanTransaksiPameran', {
+    event: 'Pameran Des', tgl: '2026-12-02',
+    trx: { id: 'TRX-DES-01', waktu: '2026-12-02T09:00:00+07:00', metode: 'QRIS',
+      items: [{ kode: 'BK-002', harga: 50000, qty: 1, diskonTipe: 'PERSEN', diskonNilai: 0 }] },
+  }, U_C);
+  const list = await rpc('getTransaksiPameran', { event: 'Pameran Des', tgl: '2026-12-01' }, U_A);
+  assert.equal(list.length, 1, 'transaksi perangkat lain ikut terbaca');
+  assert.equal(list[0].id, 'TRX-DES-01');
+  assert.equal(list[0].kasirEmail, 'kasir.c@pos.id');
+
+  // Di luar periode ditolak (4 Des, dan 31 Des 17:30 UTC = 1 Jan WIB).
+  assert.match(
+    await rpcError('simpanTransaksiPameran', {
+      event: 'Pameran Des', tgl: '2026-12-04',
+      trx: { id: 'TRX-DES-02', waktu: '2026-12-04T09:00:00+07:00', metode: 'QRIS',
+        items: [{ kode: 'BK-002', harga: 50000, qty: 1, diskonTipe: 'PERSEN', diskonNilai: 0 }] },
+    }, U_A),
+    /di luar periode pameran/);
+
+  assert.match(
+    await rpcError('simpanTransaksiPameran', {
+      event: 'Pameran Des', tgl: '2026-12-03',
+      trx: { id: 'TRX-DES-03', waktu: '2026-12-03T17:30:00Z', metode: 'QRIS',
+        items: [{ kode: 'BK-002', harga: 50000, qty: 1, diskonTipe: 'PERSEN', diskonNilai: 0 }] },
+    }, U_A),
+    /di luar periode pameran/, 'tanggal dihitung dalam WIB, bukan zona perangkat');
+
+  // Batas akhir periode tetap boleh: 3 Des 23:30 WIB.
+  const akhir = await rpc('simpanTransaksiPameran', {
+    event: 'Pameran Des', tgl: '2026-12-03',
+    trx: { id: 'TRX-DES-04', waktu: '2026-12-03T16:30:00Z', metode: 'QRIS',
+      items: [{ kode: 'BK-002', harga: 50000, qty: 1, diskonTipe: 'PERSEN', diskonNilai: 0 }] },
+  }, U_A);
+  assert.equal(akhir.total, 50000);
+
+  // Cabang lain tidak ikut berbagi agenda.
+  const lain = await rpc('getTransaksiPameran', { event: 'Pameran Des', tgl: '2026-12-01' }, U_B);
+  assert.deepEqual(lain, [], 'agenda dipisahkan per cabang');
 });
 
 test('produk yang dipakai transaksi aktif tidak bisa dihapus', async () => {

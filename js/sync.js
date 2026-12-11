@@ -27,6 +27,7 @@
   let sesiHabis = false;
   let timer = null;
   let tick = 0;
+  let terakhirTarik = 0;   // cap waktu tarik terakhir yang berhasil (ms)
   const pendengar = [];
 
   // Antrean hanya dikirim oleh akun pembuatnya: server mencatat user & cabang dari sesi yang mengirim
@@ -48,6 +49,7 @@
       lain: q.filter((o) => !milikSaya(o)).length,
       offline: typeof navigator !== 'undefined' && navigator.onLine === false,
       sesiHabis,
+      terakhir: terakhirTarik,
     };
   }
 
@@ -117,6 +119,7 @@
     const mulai = Date.now();
     try {
       const server = await DB.getTransaksiPameran({ event: ev.nama, tgl: ev.tglMulai });
+      terakhirTarik = Date.now();
       const tertunda = new Set(baca().filter((o) => o.evId === ev.id).map((o) => o.trxId));
       const list = Store.getTransaksi(ev.id);
       let berubah = false;
@@ -158,6 +161,16 @@
     if (typeof window !== 'undefined') {
       window.addEventListener('online', async () => { umumkan(); await flush(); if (Sync.onTick) await Sync.onTick(); });
       window.addEventListener('offline', () => umumkan());
+    }
+    // Ponsel dibuka lagi dari latar belakang: langsung kirim antrean & tarik
+    // data perangkat lain, tanpa menunggu interval 30/60 detik.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState !== 'visible') return;
+        umumkan();
+        await flush();
+        if (Sync.onTick) await Sync.onTick();
+      });
     }
   }
 

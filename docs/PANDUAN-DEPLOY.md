@@ -25,11 +25,24 @@ Yang dibuat, semuanya di schema `pameran`:
 | Tabel | Isi |
 |---|---|
 | `pameran.master_produk` | produk yang dijual di pameran (dulu sheet `Master`) |
-| `pameran.produk_pameran` | produk yang dibawa per event/cabang/tanggal |
+| `pameran.event` | agenda pameran: judul + cabang, rentang tanggal mulai s.d. selesai |
+| `pameran.produk_pameran` | produk yang dibawa per agenda (judul + cabang) |
 | `pameran.transaksi` + `pameran.transaksi_item` | penjualan pameran (header + item) |
 | `pameran.log_aktivitas` | catatan login/aksi penting |
 
 Dan satu objek di `public`: `public.pameran_rpc_call(action, payload)`.
+
+**Beberapa perangkat, satu pameran.** Identitas pameran = judul (huruf besar/kecil
+dan spasi diabaikan) + cabang. Semua perangkat yang login dengan akun/cabang yang
+sama otomatis memakai satu agenda yang sama, apa pun tanggal mulai yang tersimpan
+di perangkatnya. Tidak ada tabel per pameran: satu tabel `pameran.event` berisi
+satu baris per agenda.
+
+**Periode tanggal.** Transaksi hanya diterima server bila tanggal WIB-nya berada
+di dalam `tgl_mulai` s.d. `tgl_selesai` agenda. Bila perangkat lain membuka
+agenda dengan rentang lebih lebar, rentang agenda ikut melebar (tidak pernah
+menyempit), sehingga data lama tetap sah. Saat menjalankan ulang `schema.sql`,
+agenda lama otomatis didaftarkan dari tanggal data yang sudah ada.
 
 Tidak perlu mengubah **Project Settings → API → Exposed schemas**, tidak perlu
 memindahkan atau mengubah tabel POS, dan tidak ada tabel bernama sama di `public`.

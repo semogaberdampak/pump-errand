@@ -83,6 +83,40 @@
     toast('Agenda "' + ev.nama + '" dibuat', 'ok');
   };
 
+  const labelRentang = (mulai, selesai) =>
+    selesai && selesai !== mulai ? mulai + ' s.d. ' + selesai : (mulai || '');
+
+  /* Selaraskan agenda dengan database. Identitas pameran = judul + cabang,
+     jadi perangkat lain dengan akun yang sama otomatis memakai agenda (dan
+     periode tanggal) yang sama — bukan agenda terpisah. */
+  async function gabungEventServer(ev, diam) {
+    if (!ev || !window.DB || !DB.gabungEvent) return ev;
+    try {
+      const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
+      if (!r || !r.tglMulai) return ev;
+      const mulai = r.tglMulai;
+      const selesai = r.tglSelesai || r.tglMulai;
+      const label = labelRentang(mulai, selesai);
+      if (mulai !== ev.tglMulai || selesai !== ev.tglSelesai || ev.tanggal !== label) {
+        Store.updateEvent(ev.id, { tglMulai: mulai, tglSelesai: selesai, tanggal: label });
+        renderHome();
+        const aktif = Store.getActiveEvent();
+        if (aktif && $('homeEventInfo')) $('homeEventInfo').textContent = aktif.nama + ' · ' + aktif.tanggal;
+        // Judul sesi Persiapan menampilkan rentang tanggal — perbarui tanpa
+        // merender ulang seluruh layar (agar isian yang sedang berjalan aman).
+        const sub = $('pspSub');
+        if (sub && aktif && aktif.id === ev.id) sub.textContent = label + (aktif.catatan ? ' · ' + aktif.catatan : '');
+        if (!diam) toast('Periode pameran diselaraskan dengan server: ' + label, 'ok');
+      }
+      return Store.getEvents().find((x) => x.id === ev.id) || ev;
+    } catch (err) {
+      console.warn('Gabung agenda pameran gagal:', err.message);
+      return ev;
+    }
+  }
+  App.gabungEventServer = gabungEventServer;
+  App.labelRentang = labelRentang;
+
   window.bukaEvent = function (id) {
     Store.setActiveId(id);
     S.evtId = id;
@@ -90,6 +124,7 @@
     $('homeEventInfo').textContent = ev ? ev.nama + ' · ' + ev.tanggal : '';
     renderHome();
     goScreen('persiapan');
+    if (ev) gabungEventServer(ev);   // best-effort: samakan periode dengan perangkat lain
   };
 
   window.hapusEvent = function (id) {

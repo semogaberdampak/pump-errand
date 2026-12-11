@@ -23,7 +23,7 @@
     if (ev && ev.tglMulai) {
       const hariIni = Store.tglWIB(); // YYYY-MM-DD zona WIB
       if (hariIni < ev.tglMulai || hariIni > (ev.tglSelesai || ev.tglMulai)) {
-        toast('Sesi pameran baru terbuka saat hari-H (' + ev.tanggal + ')', 'error');
+        toast('Sesi pameran hanya terbuka pada periode ' + (ev.tanggal || ev.tglMulai), 'error');
         goScreen('persiapan');
         return;
       }
@@ -454,6 +454,11 @@
 
   window.simpanTransaksi = function () {
     if (!App.butuhEvent()) return;
+    // Server juga menolak; cegah lebih awal agar kasir tidak menunggu antrean.
+    if (!App.dalamPeriodeEvent(Store.getActiveEvent())) {
+      toast('Transaksi hanya bisa dicatat pada periode pameran (' + Store.getActiveEvent().tanggal + ')', 'error');
+      return;
+    }
     if (!S.keranjang.length) { toast('Keranjang kosong', 'error'); return; }
     const h = hitungTotal();
     if (h.salah) { toast('Diskon “' + h.salah.produk.nama.slice(0, 30) + '” tidak valid', 'error'); return; }
@@ -508,7 +513,8 @@
     renderKeranjang();
     renderRiwayatTransaksi();
     toast((koreksi ? 'Koreksi disimpan (' : 'Transaksi disimpan (') + rupiah(h.total) + ')', 'ok');
-    Sync.flush();
+    // Kirim antrean lalu tarik data perangkat lain agar stok & riwayat cepat akurat.
+    sinkronTransaksi(true);
   };
 
   /* ---- Riwayat, detail, batal, koreksi ---- */
@@ -653,7 +659,9 @@
     else if (r.sesiHabis) { teks = 'Sesi habis — login ulang untuk sinkron'; kelas = 'chip-bad'; }
     else if (r.gagal) { teks = '⚠ ' + r.gagal + ' gagal sinkron'; kelas = 'chip-bad'; }
     else if (r.menunggu) { teks = '⏳ ' + r.menunggu + ' menunggu kirim'; kelas = 'chip-warn'; }
+    else if (r.lain) { teks = '⚠ ' + r.lain + ' antrean akun lain'; kelas = 'chip-bad'; }
     if (r.offline) teks += ' · offline';
+    if (r.terakhir) teks += ' · tarik ' + Store.jamWIB(r.terakhir).replace(' WIB', '');
     chip.textContent = teks;
     chip.className = 'chip ' + kelas;
   }
@@ -675,7 +683,9 @@
     if (!gagal.length) {
       showModalBox('Status sinkron',
         `<p>${r.menunggu ? r.menunggu + ' transaksi menunggu dikirim ke database. Dikirim otomatis saat koneksi tersedia.' : 'Semua transaksi sudah tersimpan di database.'}</p>` +
-        (r.sesiHabis ? '<p>Sesi login habis. Keluar lalu login lagi agar antrean terkirim.</p>' : ''));
+        (r.lain ? '<p><strong>' + r.lain + ' antrean milik akun lain.</strong> Login sebagai akun pembuatnya agar antrean itu terkirim.</p>' : '') +
+        (r.sesiHabis ? '<p>Sesi login habis. Keluar lalu login lagi agar antrean terkirim.</p>' : '') +
+        (r.terakhir ? '<p>Data perangkat lain terakhir ditarik ' + Store.waktuWIB(r.terakhir, true) + '.</p>' : ''));
       return;
     }
     showModalBox('Gagal sinkron', gagal.map((o) => `

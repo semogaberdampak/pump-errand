@@ -19,9 +19,14 @@
    hak apa pun; hanya `authenticated` yang boleh memanggil pintu RPC.
 
    Aksi yang dilayani:
-     profilSaya, listUsers, test, cariMaster, getProdukPameran,
+     profilSaya, listUsers, test, cariMaster, gabungEvent, getProdukPameran,
      simpanProdukPameran, hapusProdukPameran, getTransaksiPameran,
      simpanTransaksiPameran, batalkanTransaksiPameran
+
+   Identitas pameran = judul (dinormalkan) + cabang, disimpan di pameran.event
+   bersama periode tgl_mulai..tgl_selesai. Jadi beberapa perangkat dengan akun
+   yang sama otomatis berbagi satu pameran, dan transaksi di luar periode itu
+   ditolak server. Tidak perlu (dan tidak dibuat) satu tabel per pameran.
    ============================================================ */
 
 create schema if not exists extensions;
@@ -100,6 +105,24 @@ create table if not exists pameran.master_produk (
   harga bigint not null default 0
 );
 
+-- Agenda pameran: SATU baris per (judul, cabang). Inilah identitas bersama
+-- semua perangkat yang memakai akun/cabang yang sama — tidak lagi bergantung
+-- pada tanggal mulai yang tersimpan di masing-masing perangkat.
+-- tgl_mulai..tgl_selesai = periode berlangsung yang disetel pengguna; hanya
+-- transaksi di dalam rentang ini yang diterima server.
+create table if not exists pameran.event (
+  event_norm   text not null,
+  cabang       text not null,
+  nama         text not null,
+  tgl_mulai    date not null,
+  tgl_selesai  date not null,
+  user_email   text not null default '',
+  dibuat       timestamptz not null default now(),
+  diperbarui   timestamptz not null default now(),
+  primary key (event_norm, cabang),
+  constraint event_rentang check (tgl_selesai >= tgl_mulai)
+);
+
 -- Produk yang dibawa ke pameran (dulu sheet produk_pameran_<tanggal>)
 create table if not exists pameran.produk_pameran (
   id          bigserial primary key,
@@ -161,6 +184,95 @@ create table if not exists pameran.transaksi_item (
 );
 create index if not exists transaksi_item_trx_idx on pameran.transaksi_item (trx_id);
 create index if not exists transaksi_item_kode_idx on pameran.transaksi_item (kode_norm);
+
+-- Data lama (sebelum ada tabel event) didaftarkan otomatis: satu agenda per
+-- judul+cabang, rentangnya diambil dari tanggal data yang sudah tersimpan agar
+-- tidak ada baris yang "hilang" setelah pembaruan.
+insert into pameran.event (event_norm, cabang, nama, tgl_mulai, tgl_selesai)
+select pameran.f_norm_event(x.event), x.cabang, min(x.event), min(x.tgl), max(x.tgl)
+  from (
+    select event, cabang, tgl from pameran.produk_pameran
+    union all
+    select event, cabang, tgl from pameran.transaksi
+  ) x
+ group by pameran.f_norm_event(x.event), x.cabang
+on conflict (event_norm, cabang) do nothing;
+
+-- Ambil agenda (judul+cabang). Bila belum terdaftar, daftarkan sementara
+-- dengan rentang satu hari dari tanggal yang dikirim; klien segera memanggil
+-- f_gabung_event dengan periode sebenarnya sehingga rentangnya melebar.
+create or replace function pameran.f_event_row(p_event text, p_cabang text, p_tgl date)
+returns pameran.event
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  v_event text := btrim(coalesce(p_event, ''));
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  v_tgl date := coalesce(p_tgl, (now() at time zone 'Asia/Jakarta')::date);
+  e pameran.event%rowtype;
+begin
+  if v_event = '' then raise exception 'Judul pameran kosong'; end if;
+  select * into e from pameran.event
+   where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
+  if found then return e; end if;
+
+  insert into pameran.event (event_norm, cabang, nama, tgl_mulai, tgl_selesai)
+  values (pameran.f_norm_event(v_event), v_cabang, v_event, v_tgl, v_tgl)
+  on conflict (event_norm, cabang) do nothing;
+
+  select * into e from pameran.event
+   where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
+  return e;
+end $$;
+
+-- Daftarkan / gabungkan agenda dari perangkat mana pun. Judul yang sama
+-- (tanpa peduli huruf besar-kecil & spasi ganda) pada cabang yang sama = satu
+-- pameran yang sama. Rentang tanggal hanya bisa MELEBAR, tidak pernah menyempit,
+-- supaya data yang sudah tercatat tetap sah.
+create or replace function pameran.f_gabung_event(
+  p_event text, p_cabang text, p_tgl_mulai date, p_tgl_selesai date, p_user text)
+returns jsonb
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  v_event text := btrim(coalesce(p_event, ''));
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  mulai date := coalesce(p_tgl_mulai, (now() at time zone 'Asia/Jakarta')::date);
+  selesai date := coalesce(p_tgl_selesai, p_tgl_mulai, (now() at time zone 'Asia/Jakarta')::date);
+  e pameran.event%rowtype;
+  v_sudah boolean;
+  v_diperluas boolean := false;
+begin
+  if v_event = '' then raise exception 'Judul pameran kosong'; end if;
+  if selesai < mulai then raise exception 'Tanggal selesai tidak boleh sebelum tanggal mulai'; end if;
+  if selesai - mulai > 366 then raise exception 'Periode pameran maksimal 366 hari'; end if;
+
+  select * into e from pameran.event
+   where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
+  v_sudah := found;
+
+  if v_sudah then
+    v_diperluas := (mulai < e.tgl_mulai or selesai > e.tgl_selesai);
+    update pameran.event
+       set tgl_mulai = least(tgl_mulai, mulai),
+           tgl_selesai = greatest(tgl_selesai, selesai),
+           diperbarui = now()
+     where event_norm = e.event_norm and cabang = e.cabang
+     returning * into e;
+  else
+    insert into pameran.event (event_norm, cabang, nama, tgl_mulai, tgl_selesai, user_email)
+    values (pameran.f_norm_event(v_event), v_cabang, v_event, mulai, selesai, coalesce(p_user, ''))
+    on conflict (event_norm, cabang) do nothing
+    returning * into e;
+    if e.event_norm is null then   -- balapan dengan perangkat lain: pakai baris yang menang
+      v_sudah := true;
+      select * into e from pameran.event
+       where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'nama', e.nama, 'tglMulai', e.tgl_mulai, 'tglSelesai', e.tgl_selesai,
+    'sudahAda', v_sudah, 'diperluas', v_diperluas);
+end $$;
 
 create table if not exists pameran.log_aktivitas (
   id     bigserial primary key,
@@ -389,14 +501,20 @@ end $$;
 create or replace function pameran.f_get_produk_pameran(p_event text, p_cabang text, p_tgl date)
 returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
-declare v_event text := btrim(coalesce(p_event, '')); hasil jsonb;
+declare
+  v_event text := btrim(coalesce(p_event, ''));
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  hasil jsonb;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
+  -- Identitas data = judul + cabang, bukan tanggal: semua perangkat dengan
+  -- akun/cabang sama melihat daftar produk yang sama. Membaca tidak perlu
+  -- membuat agenda, jadi tidak ada penulisan saat sekadar membaca.
   select coalesce(jsonb_agg(jsonb_build_object(
            'kode', kode, 'nama', nama, 'harga', harga, 'jumlah', jumlah) order by id), '[]'::jsonb)
     into hasil
     from pameran.produk_pameran
-   where event_norm = pameran.f_norm_event(v_event) and cabang = btrim(p_cabang) and tgl = p_tgl;
+   where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
   return hasil;
 end $$;
 
@@ -412,6 +530,7 @@ declare
   v_harga bigint;
   v_jumlah bigint;
   m record;
+  e pameran.event%rowtype;
   sudah boolean;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
@@ -457,18 +576,23 @@ begin
     raise exception 'Kode % tidak ada di tabel master_produk maupun produk POS', left(v_kode, 40);
   end if;
 
-  select exists (
-    select 1 from pameran.produk_pameran pp
-     where pp.event_norm = pameran.f_norm_event(v_event) and pp.cabang = v_cabang and pp.tgl = p_tgl
-       and pp.kode_norm = pameran.f_norm_kode(m.kode)) into sudah;
+  -- Produk milik agenda (judul+cabang), bukan milik tanggal perangkat: dua
+  -- perangkat yang membawa produk sama tetap memperbarui SATU baris yang sama.
+  e := pameran.f_event_row(v_event, v_cabang, p_tgl);
 
-  insert into pameran.produk_pameran (event, cabang, tgl, kode, nama, harga, jumlah, user_email, diperbarui)
-  values (v_event, v_cabang, p_tgl, m.kode, m.nama, v_harga, v_jumlah, coalesce(p_user, ''), now())
-  on conflict (event_norm, cabang, tgl, kode_norm) do update
-     set nama = excluded.nama, harga = excluded.harga,
-         jumlah = excluded.jumlah, user_email = excluded.user_email, diperbarui = now();
+  update pameran.produk_pameran pp
+     set nama = m.nama, harga = v_harga, jumlah = v_jumlah,
+         user_email = coalesce(p_user, ''), diperbarui = now()
+   where pp.event_norm = e.event_norm and pp.cabang = e.cabang
+     and pp.kode_norm = pameran.f_norm_kode(m.kode)
+  returning true into sudah;
 
-  return jsonb_build_object('diperbarui', sudah,
+  if not coalesce(sudah, false) then
+    insert into pameran.produk_pameran (event, cabang, tgl, kode, nama, harga, jumlah, user_email, diperbarui)
+    values (e.nama, e.cabang, e.tgl_mulai, m.kode, m.nama, v_harga, v_jumlah, coalesce(p_user, ''), now());
+  end if;
+
+  return jsonb_build_object('diperbarui', coalesce(sudah, false),
     'produk', jsonb_build_object('kode', m.kode, 'nama', m.nama,
                                  'harga', v_harga, 'jumlah', v_jumlah));
 end $$;
@@ -486,13 +610,13 @@ begin
   if exists (
     select 1 from pameran.transaksi t
       join pameran.transaksi_item i on i.trx_id = t.id
-     where t.event_norm = pameran.f_norm_event(v_event) and t.cabang = v_cabang and t.tgl = p_tgl
+     where t.event_norm = pameran.f_norm_event(v_event) and t.cabang = v_cabang
        and t.status = 'AKTIF' and i.kode_norm = nk) then
     raise exception 'Produk sudah dipakai di transaksi aktif — batalkan transaksinya dulu';
   end if;
 
   delete from pameran.produk_pameran pp
-   where pp.event_norm = pameran.f_norm_event(v_event) and pp.cabang = v_cabang and pp.tgl = p_tgl
+   where pp.event_norm = pameran.f_norm_event(v_event) and pp.cabang = v_cabang
      and pp.kode_norm = nk
   returning pp.kode into kode_hapus;
 
@@ -548,9 +672,11 @@ returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
 declare t pameran.transaksi%rowtype;
 begin
+  -- p_tgl sengaja diabaikan: transaksi milik agenda (judul+cabang), bukan
+  -- milik tanggal perangkat yang mengirim.
   select * into t from pameran.transaksi
    where id = p_id and event_norm = pameran.f_norm_event(p_event)
-     and cabang = btrim(coalesce(p_cabang, '')) and tgl = p_tgl
+     and cabang = btrim(coalesce(p_cabang, ''))
    for update;
   if not found then return jsonb_build_object('ditemukan', false, 'sudah', false); end if;
   if not (upper(coalesce(p_role, '')) = 'ADMIN'
@@ -575,6 +701,8 @@ language plpgsql security definer set search_path = pameran, extensions as $$
 declare
   v_event text := btrim(coalesce(p->>'event', ''));
   tgl date;
+  tgl_wib date;
+  e pameran.event%rowtype;
   trx jsonb := coalesce(p->'trx', '{}'::jsonb);
   v_id text := coalesce(trx->>'id', '');
   metode text;
@@ -592,7 +720,12 @@ declare
   r jsonb;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
-  tgl := pameran.f_tgl(p->>'tgl');
+  tgl := case when coalesce(p->>'tgl', '') ~ '^\d{4}-\d{2}-\d{2}$'
+              then pameran.f_tgl(p->>'tgl')
+              else (now() at time zone 'Asia/Jakarta')::date end;
+  -- Agenda menentukan periode pameran; tanggal dari perangkat hanya dipakai
+  -- bila agenda belum pernah terdaftar.
+  e := pameran.f_event_row(v_event, p_cabang, tgl);
   if v_id !~ '^[A-Za-z0-9_-]{6,40}$' then raise exception 'ID transaksi tidak valid'; end if;
   metode := upper(coalesce(trx->>'metode', ''));
   if metode not in ('TUNAI', 'QRIS', 'DEBIT', 'TRANSFER') then raise exception 'Metode bayar tidak valid'; end if;
@@ -603,6 +736,15 @@ begin
   exception when others then
     waktu := now();
   end;
+
+  -- Transaksi hanya boleh tercatat pada periode pameran yang disetel pengguna
+  -- sejak awal (tanggal WIB, bukan zona waktu perangkat).
+  tgl_wib := (waktu at time zone 'Asia/Jakarta')::date;
+  if tgl_wib < e.tgl_mulai or tgl_wib > e.tgl_selesai then
+    raise exception 'Tanggal transaksi % di luar periode pameran % s.d. %',
+      tgl_wib, e.tgl_mulai, e.tgl_selesai;
+  end if;
+  tgl := tgl_wib;
 
   select jsonb_agg(pameran.f_hitung_item(x)) into hits from jsonb_array_elements(items) x;
   for it in select * from jsonb_array_elements(hits) loop
@@ -678,7 +820,10 @@ end $$;
 create or replace function pameran.f_get_transaksi(p_event text, p_cabang text, p_tgl date)
 returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
-declare v_event text := btrim(coalesce(p_event, '')); hasil jsonb;
+declare
+  v_event text := btrim(coalesce(p_event, ''));
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  hasil jsonb;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
   select coalesce(jsonb_agg(x.j order by x.waktu, x.id), '[]'::jsonb) into hasil
@@ -709,7 +854,7 @@ begin
         ) as j
         from pameran.transaksi t
        where t.event_norm = pameran.f_norm_event(v_event)
-         and t.cabang = btrim(coalesce(p_cabang, '')) and t.tgl = p_tgl
+         and t.cabang = v_cabang
     ) x;
   return hasil;
 end $$;
@@ -858,6 +1003,13 @@ begin
     when 'listUsers' then return pameran.f_list_users();
     when 'test' then return pameran.f_test(p->>'name');
     when 'cariMaster' then return pameran.cari_master(p->>'q', coalesce((p->>'exact')::boolean, false));
+    when 'gabungEvent' then
+      -- Identitas agenda = judul + cabang. Semua perangkat dengan akun/cabang
+      -- sama otomatis memakai satu agenda (dan satu periode) yang sama.
+      return pameran.f_gabung_event(p->>'event', cabang,
+        pameran.f_tgl(p->>'tgl'),
+        pameran.f_tgl(coalesce(nullif(btrim(coalesce(p->>'tglSelesai', '')), ''), p->>'tgl')),
+        email);
     when 'getProdukPameran' then
       return pameran.f_get_produk_pameran(p->>'event', cabang, pameran.f_tgl(p->>'tgl'));
     when 'simpanProdukPameran' then
@@ -899,12 +1051,14 @@ as $$ select pameran.rpc_call(p_action, p_payload) $$;
    memanggil apa pun karena login memakai Supabase Auth.                  */
 
 alter table pameran.master_produk    enable row level security;
+alter table pameran.event            enable row level security;
 alter table pameran.produk_pameran   enable row level security;
 alter table pameran.transaksi        enable row level security;
 alter table pameran.transaksi_item   enable row level security;
 alter table pameran.log_aktivitas    enable row level security;
 
 revoke all on table pameran.master_produk    from anon, authenticated;
+revoke all on table pameran.event            from anon, authenticated;
 revoke all on table pameran.produk_pameran   from anon, authenticated;
 revoke all on table pameran.transaksi        from anon, authenticated;
 revoke all on table pameran.transaksi_item   from anon, authenticated;
@@ -930,6 +1084,8 @@ drop function if exists pameran.f_isbn13_dari10(text);
 drop function if exists pameran.f_isbn10_dari13(text);
 revoke execute on function pameran.f_varian(text) from public, anon, authenticated;
 revoke execute on function pameran.f_catat(text, text) from public, anon, authenticated;
+revoke execute on function pameran.f_event_row(text, text, date) from public, anon, authenticated;
+revoke execute on function pameran.f_gabung_event(text, text, date, date, text) from public, anon, authenticated;
 revoke execute on function pameran.f_get_produk_pameran(text, text, date) from public, anon, authenticated;
 revoke execute on function pameran.f_simpan_produk_pameran(text, text, date, text, jsonb, jsonb, text) from public, anon, authenticated;
 revoke execute on function pameran.f_hapus_produk_pameran(text, text, date, text) from public, anon, authenticated;
