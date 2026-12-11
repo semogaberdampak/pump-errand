@@ -87,6 +87,9 @@ insert into pameran.master_produk (kode, isbn, nama, harga) values
 - Scan/ketikan dicocokkan ke `kode` **atau** `isbn` (tanda hubung & huruf besar-kecil diabaikan).
 - ISBN-10 dan ISBN-13 dianggap sama; nol di depan diabaikan.
 - Pencarian judul maksimal 50 hasil.
+- Pencarian/scan produk **wajib online**: data selalu diambil dari master di
+database, tidak ada cache produk offline di perangkat. Koneksi putus → muncul
+modal galat dengan tombol **Coba lagi**.
 - CSV dari Google Sheet diimpor lewat **Table Editor → schema `pameran` → master_produk**
   (petakan `produk_id→kode`, `isbn→isbn`, `nama_produk→nama`, `harga→harga`).
 
@@ -107,7 +110,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOi...'; // anon public / publishable key POS
 
 - Frontend statis (GitHub Pages/Netlify), tanpa build step.
 - Service worker memakai strategi network-first; setelah mengubah file frontend,
-  naikkan `CACHE` di `sw.js` (sekarang `pameran-v14`) lalu muat ulang.
+  naikkan `CACHE` di `sw.js` (sekarang `pameran-v15`) lalu muat ulang.
 - Pastikan `js/supabase.js`, seluruh folder `js/app/`, dan folder `vendor/` ikut ter-commit.
 
 ## 6. Menguji

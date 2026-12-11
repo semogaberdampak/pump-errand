@@ -241,10 +241,16 @@ test('kamera scanner: mulai, jeda saat produk ditemukan, lanjut setelah modal', 
   await w.Scanner.buka({ onKode: () => { ditemukan += 1; return true; } });
   assert.ok(jejak.includes('mulai'), 'kamera mulai tanpa ReferenceError');
 
-  // Kamera membaca satu kode → onKode menahan → kamera dijeda sementara.
+  // Satu frame bisa salah baca barcode 1D (karakter hilang) → belum diproses.
+  QrTiruan.terakhir.cb('KODE-');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(ditemukan, 0, 'pembacaan satu frame belum diteruskan');
+
+  // Dua frame berurutan membaca teks yang sama → kode stabil, onKode menahan.
+  QrTiruan.terakhir.cb('KODE-1');
   QrTiruan.terakhir.cb('KODE-1');
   await new Promise((r) => setTimeout(r, 20));
-  assert.strictEqual(ditemukan, 1, 'kode diteruskan ke pemanggil');
+  assert.strictEqual(ditemukan, 1, 'kode diteruskan ke pemanggil setelah stabil');
   assert.ok(jejak.includes('jeda-video'), 'kamera dijeda saat produk ditemukan');
 
   // Modal hasil temuan ditutup → kamera lanjut memindai.
@@ -285,6 +291,9 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
   // Objek kamera hanya boleh 1 kunci; resolusi lewat videoConstraints.
   assert.deepStrictEqual(Object.keys(cam), ['facingMode']);
   assert.strictEqual(cam.facingMode, 'environment');
+  // Detector bawaan Chrome sering salah baca CODE_128 → pakai decoder ZXing.
+  assert.strictEqual(cfg.experimentalFeatures.useBarCodeDetectorIfSupported, false,
+    'detector bawaan browser dimatikan agar barcode 1D dibaca akurat');
   assert.strictEqual(pindai.videoConstraints.width.ideal, 1280, 'kamera minta resolusi lebih tinggi untuk 1D');
   assert.strictEqual(pindai.videoConstraints.facingMode, 'environment');
   const kotak = pindai.qrbox(360, 640);
@@ -293,7 +302,7 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
   await w.Scanner.tutup();
 });
 
-test('master offline: scan tetap jalan memakai cache produk tersimpan', async () => {
+test('master butuh internet: tanpa koneksi tampil galat + tombol coba lagi', async () => {
   const w = await boot();
   const { Store } = w;
 
@@ -302,35 +311,24 @@ test('master offline: scan tetap jalan memakai cache produk tersimpan', async ()
   await new Promise((r) => setTimeout(r, 20)); // biarkan sinkron awal selesai
 
   w.buatEventBaru();
-  w.document.getElementById('evNama').value = 'Pameran Offline';
+  w.document.getElementById('evNama').value = 'Pameran Online';
   w.document.getElementById('evTanggal').value = Store.tglWIB();
   w.simpanEventBaru();
 
-  // Cache master hasil pencarian online sebelumnya (kode tersimpan uppercase).
-  Store.setProducts([{ kode: 'BK-001', isbn: '9780306406157', nama: 'Buku Offline', harga: 70000 }]);
+  // Data lama di perangkat tidak boleh dipakai: aplikasi tidak punya mode offline.
+  Store.setProducts([{ kode: 'BK-001', isbn: '9780306406157', nama: 'Buku Lama', harga: 70000 }]);
 
   const inp = w.document.getElementById('pspCariMaster');
-  inp.value = '978-0-306-40615-7';
+  inp.value = 'BK-001';
   await w.cariMasterManual();
   await new Promise((r) => setTimeout(r, 20));
 
-  assert.strictEqual(w.document.getElementById('modalJudul').textContent, 'Produk Pameran',
-    'produk dari cache langsung dibuka, bukan modal galat');
-  assert.match(w.document.getElementById('modalIsi').innerHTML, /Buku Offline/);
-
-  // Kode persis harus menang atas produk lain yang ISBN-nya sama.
-  w.tutupModal();
-  Store.setProducts([
-    { kode: '1023001010', isbn: '1023001012', nama: 'Produk ISBN', harga: 1000 },
-    { kode: '1023001012', isbn: '', nama: 'Produk Kode', harga: 2000 },
-  ]);
-  inp.value = '1023001012';
-  await w.cariMasterManual();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.ok(w.document.getElementById('ppKode'), 'modal Produk Pameran terbuka: '
-    + w.document.getElementById('modalJudul').textContent + ' | ' + w.document.getElementById('modalIsi').innerHTML);
-  assert.strictEqual(w.document.getElementById('ppKode').value, '1023001012');
-  assert.strictEqual(w.document.getElementById('ppNama').value, 'Produk Kode');
+  assert.strictEqual(w.document.getElementById('modalJudul').textContent, 'Gagal membaca master produk');
+  assert.match(w.document.getElementById('modalIsi').innerHTML, /butuh koneksi internet/);
+  assert.doesNotMatch(w.document.getElementById('modalIsi').innerHTML, /Buku Lama/,
+    'produk dari cache perangkat tidak ditampilkan');
+  assert.match(w.document.getElementById('modalKaki').innerHTML, /Coba lagi/,
+    'pengguna bisa mencoba lagi setelah tersambung');
 });
 
 test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', async () => {

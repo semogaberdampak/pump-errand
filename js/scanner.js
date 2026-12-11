@@ -30,6 +30,8 @@
   let waktuTerakhir = 0;
   let qr = null;          // instance Html5Qrcode (mulai saat overlay dibuka)
   let tertahan = false;   // kamera dijeda sementara saat produk ditemukan
+  let kandidat = '';      // teks yang sedang diverifikasi dari kamera
+  let kandidatHit = 0;    // berapa frame berurutan membaca teks yang sama
 
   const $ = (id) => document.getElementById(id);
 
@@ -55,6 +57,14 @@
   async function terima(teks, sumber) {
     teks = String(teks || '').trim();
     if (!aktif || !teks || sibuk || !onKode) return;
+    if (sumber === 'kamera') {
+      // Satu frame bisa salah baca — barcode 1D paling rawan: karakter bisa
+      // hilang (mis. 1023001045 terbaca 10230045) atau tertukar. Kode baru
+      // diproses setelah 2 frame berurutan membaca teks yang sama.
+      if (teks === kandidat) kandidatHit += 1;
+      else { kandidat = teks; kandidatHit = 1; }
+      if (kandidatHit < 2) return;   // tampilkan & proses hanya bila sudah stabil
+    }
     const kini = Date.now();
     if (teks === kodeTerakhir && kini - waktuTerakhir < DEBOUNCE_MS) return;
     kodeTerakhir = teks;
@@ -96,6 +106,8 @@
     kodeTerakhir = '';
     waktuTerakhir = 0;
     tertahan = false;
+    kandidat = '';
+    kandidatHit = 0;
     aktif = true;
     $('scanJudul').textContent = opsi.judul || 'Scan produk';
     $('scanPetunjuk').textContent = opsi.petunjuk || '';
@@ -122,7 +134,11 @@
         try { lama.clear(); } catch (e) { /* abaikan */ }
       }
       const fmt = global.Html5QrcodeSupportedFormats;
-      const cfg = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
+      // useBarCodeDetectorIfSupported:false memaksa decoder ZXing bawaan library.
+      // Detector bawaan Chrome (BarcodeDetector) sering salah baca CODE_128 di
+      // Android — karakter bisa hilang sehingga kode produk jadi beda
+      // (mis. 1023001045 → 10230045). Untuk barcode 1D, ZXing lebih akurat.
+      const cfg = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: false } };
       if (fmt) {
         // Sertakan seluruh format 1D yang umum di barcode buku/produk,
         // bukan hanya QR. Format yang tidak dikenal library akan diabaikan.
@@ -188,6 +204,8 @@
     if (!teks) return;
     inp.value = '';
     kodeTerakhir = ''; // ketikan manual selalu diproses
+    kandidat = '';
+    kandidatHit = 0;
     terima(teks, 'manual');
   }
 
