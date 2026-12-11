@@ -135,6 +135,7 @@
   let versiLokalPP = 0;        // naik tiap data lokal berubah; mencegah hasil sinkron lama menimpa data baru
   let syncPPJalan = false;
   let hasilMasterSementara = [];
+  let kodeLamaSementara = '';   // kode 6 digit yang dipakai beberapa produk
   let kodeHapusPP = null;
   let produkMaster = null;     // produk master yang sedang dibuka di modal jumlah
 
@@ -210,8 +211,8 @@
       tampilkanGalatMaster(err, teks, hanyaPersis);
       return true;
     }
-    if (r.exact) { bukaModalJumlah(r.exact); return true; }
-    if (r.hasil && r.hasil.length) { tampilkanPilihanMaster(r.hasil, r.total); return true; }
+    if (r.exact) { bukaModalJumlah(r.exact, r.kodeLama); return true; }
+    if (r.hasil && r.hasil.length) { tampilkanPilihanMaster(r.hasil, r.total, r.kodeLama); return true; }
     // Tidak ketemu: tampilkan di modal (bukan toast sekilas) beserta teks yang terbaca, supaya mudah ditelusuri
     const n = Store.normKode(teks);
     const sepertiIsbn = /^(97[89])?[0-9]{9}[0-9X]$/.test(n);
@@ -249,10 +250,15 @@
     if (g) cariDanPilihMaster(g.teks, g.persis);
   };
 
-  function tampilkanPilihanMaster(list, total) {
+  function tampilkanPilihanMaster(list, total, kodeLama) {
     hasilMasterSementara = list;
+    kodeLamaSementara = kodeLama || '';
     const lebih = total && total > list.length ? '<p class="rekap-note">Menampilkan ' + list.length + ' dari ' + total + ' hasil — perjelas kata kunci untuk mempersempit.</p>' : '';
-    showModalBox('Pilih produk', lebih + '<div>' + list.map((m) => `
+    const catatanLama = kodeLama
+      ? '<p class="rekap-note">Kode lama <strong>' + esc(kodeLama) + '</strong> dipakai oleh '
+        + list.length + ' produk. Pilih yang sesuai dengan barangnya.</p>'
+      : '';
+    showModalBox('Pilih produk', catatanLama + lebih + '<div>' + list.map((m) => `
       <div class="result-item" data-kode="${esc(m.kode)}" onclick="pilihDariMaster(this.dataset.kode)">
         <span class="result-nama">${esc(m.nama)}</span>
         <span class="result-sub"><span>${esc(m.kode)}</span>${m.isbn && Store.normKode(m.isbn) !== Store.normKode(m.kode) ? `<span>ISBN ${esc(m.isbn)}</span>` : ''}<span>${rupiah(m.harga)}</span></span>
@@ -262,15 +268,16 @@
 
   window.pilihDariMaster = function (kode) {
     const m = hasilMasterSementara.find((x) => x.kode === kode);
-    if (m) bukaModalJumlah(m);
+    if (m) bukaModalJumlah(m, kodeLamaSementara);
   };
 
   // Modal: kode & nama terkunci (tidak bisa diubah), harga & jumlah diisi user
-  function bukaModalJumlah(m) {
+  function bukaModalJumlah(m, kodeLama) {
     produkMaster = m;
     const ada = App.produkEvent().find((p) => Store.normKode(p.kode) === Store.normKode(m.kode));
     const harga = ada ? ada.harga : m.harga;
     showModalBox('Produk Pameran', `
+      ${kodeLama ? '<p class="rekap-note">Ditemukan lewat kode lama <strong>' + esc(kodeLama) + '</strong>.</p>' : ''}
       <div class="form-group"><label class="form-label" for="ppKode">Kode produk</label>
         <input type="text" id="ppKode" class="inp-readonly" value="${esc(m.kode)}" readonly tabindex="-1"></div>
       ${m.isbn ? `<div class="form-group"><label class="form-label" for="ppIsbn">ISBN</label>

@@ -237,6 +237,36 @@ test('cari master: kode persis menang atas ISBN produk lain', async () => {
   assert.equal(r.exact.nama, 'Produk Kode');
 });
 
+test('cari master: kode lama 6 digit dicari di tabel POS, ganda → pengguna memilih', async () => {
+  // Produk lama hanya menyimpan kode 6 digit di kolom barcode; kolom kode
+  // utamanya sudah kode baru. Tanpa penelusuran kode lama, scan tidak ketemu.
+  await q(`alter table public.products add column if not exists isbn text`);
+  await q(`alter table public.products add column if not exists barcode text`);
+  await q(`insert into public.products (code, name, price, barcode) values
+    ('POS-2', 'Produk Lama A', 12000, '445566'),
+    ('POS-3', 'Produk Lama B', 15000, '445566'),
+    ('POS-4', 'Produk Lama Tunggal', 9000, '778899'),
+    ('POS-5', 'Produk Baru', 10000, '1122334455')`);
+
+  // Satu produk memakai kode lama itu → langsung dibuka modal jumlah.
+  let r = await rpc('cariMaster', { q: '778899', exact: true }, U_A);
+  assert.equal(r.exact.kode, 'POS-4');
+  assert.equal(r.exact.nama, 'Produk Lama Tunggal');
+  assert.equal(r.kodeLama, '778899');
+
+  // Dua produk berbagi kode lama yang sama → semua dikembalikan untuk dipilih.
+  r = await rpc('cariMaster', { q: '445566', exact: true }, U_A);
+  assert.equal(r.exact, null);
+  assert.equal(r.kodeLama, '445566');
+  assert.equal(r.total, 2);
+  assert.deepEqual(r.hasil.map((x) => x.kode).sort(), ['POS-2', 'POS-3']);
+
+  // Bukan 6 digit → tidak memicu pencarian kode lama.
+  r = await rpc('cariMaster', { q: '4455667788990', exact: true }, U_A);
+  assert.equal(r.exact, null);
+  assert.deepEqual(r.hasil, []);
+});
+
 test('simpan produk pameran: kode tersimpan sama dengan yang dipilih', async () => {
   // Kasus nyata: kode 1023001045 ada di master, tetapi ada baris lain ber-id
   // lebih kecil dengan ISBN 1023001045. cari_master menampilkan baris kode
