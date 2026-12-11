@@ -237,32 +237,33 @@ test('cari master: kode persis menang atas ISBN produk lain', async () => {
   assert.equal(r.exact.nama, 'Produk Kode');
 });
 
-test('cari master: kode lama 6 digit dicari di tabel POS, ganda → pengguna memilih', async () => {
-  // Produk lama hanya menyimpan kode 6 digit di kolom barcode; kolom kode
-  // utamanya sudah kode baru. Tanpa penelusuran kode lama, scan tidak ketemu.
-  await q(`alter table public.products add column if not exists isbn text`);
-  await q(`alter table public.products add column if not exists barcode text`);
-  await q(`insert into public.products (code, name, price, barcode) values
-    ('POS-2', 'Produk Lama A', 12000, '445566'),
-    ('POS-3', 'Produk Lama B', 15000, '445566'),
-    ('POS-4', 'Produk Lama Tunggal', 9000, '778899'),
-    ('POS-5', 'Produk Baru', 10000, '1122334455')`);
+test('cari master: potongan 6 digit ekor kode menemukan kode utuh', async () => {
+  // Label lama hanya mencantumkan 6 digit terakhir kode utuh: 001099 dari
+  // 2023001099. Scan/ketik potongan itu harus memanggil kode utuhnya.
+  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
+    ('2023001099', '', 'Produk Kode Utuh', 45000),
+    ('123900123', '', 'Produk Fragmen A', 10000),
+    ('456900123', '', 'Produk Fragmen B', 11000)`);
 
-  // Satu produk memakai kode lama itu → langsung dibuka modal jumlah.
-  let r = await rpc('cariMaster', { q: '778899', exact: true }, U_A);
-  assert.equal(r.exact.kode, 'POS-4');
-  assert.equal(r.exact.nama, 'Produk Lama Tunggal');
-  assert.equal(r.kodeLama, '778899');
+  // Satu produk berakhiran potongan itu → langsung dibuka modal jumlah.
+  let r = await rpc('cariMaster', { q: '001099', exact: true }, U_A);
+  assert.equal(r.potongan, '001099');
+  assert.equal(r.exact.kode, '2023001099');
+  assert.equal(r.exact.nama, 'Produk Kode Utuh');
 
-  // Dua produk berbagi kode lama yang sama → semua dikembalikan untuk dipilih.
-  r = await rpc('cariMaster', { q: '445566', exact: true }, U_A);
+  // Potongan ISBN juga dikenali (9780306406157 → 406157).
+  r = await rpc('cariMaster', { q: '406157', exact: true }, U_A);
+  assert.equal(r.exact.kode, '9780306406157');
+
+  // Lebih dari satu produk berbagi potongan yang sama → pengguna memilih.
+  r = await rpc('cariMaster', { q: '900123', exact: true }, U_A);
   assert.equal(r.exact, null);
-  assert.equal(r.kodeLama, '445566');
+  assert.equal(r.potongan, '900123');
   assert.equal(r.total, 2);
-  assert.deepEqual(r.hasil.map((x) => x.kode).sort(), ['POS-2', 'POS-3']);
+  assert.deepEqual(r.hasil.map((x) => x.kode).sort(), ['123900123', '456900123']);
 
-  // Bukan 6 digit → tidak memicu pencarian kode lama.
-  r = await rpc('cariMaster', { q: '4455667788990', exact: true }, U_A);
+  // Potongan yang tidak ada tetap tidak ditemukan.
+  r = await rpc('cariMaster', { q: '999999', exact: true }, U_A);
   assert.equal(r.exact, null);
   assert.deepEqual(r.hasil, []);
 });

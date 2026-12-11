@@ -359,7 +359,7 @@ test('master butuh internet: tanpa koneksi tampil galat + tombol coba lagi', asy
     'pengguna bisa mencoba lagi setelah tersambung');
 });
 
-test('kode lama 6 digit: beberapa produk → modal pilihan, lalu modal jumlah', async () => {
+test('potongan kode 6 digit: beberapa produk → modal pilihan, lalu modal jumlah', async () => {
   const w = await boot();
   const { Store } = w;
   w.DB.setSession({ access: 'token-uji', refresh: 'refresh-uji', exp: Date.now() + 3600e3 });
@@ -370,30 +370,30 @@ test('kode lama 6 digit: beberapa produk → modal pilihan, lalu modal jumlah', 
   w.document.getElementById('evTanggal').value = Store.tglWIB();
   w.simpanEventBaru();
 
-  // Database mengembalikan dua produk yang memakai kode lama 6 digit yang sama.
+  // Database mengembalikan dua produk yang berakhiran potongan 6 digit sama.
   w.DB.cariMaster = async () => ({
-    exact: null, total: 2, kodeLama: '445566',
+    exact: null, total: 2, potongan: '001045',
     hasil: [
-      { kode: 'POS-2', isbn: '', nama: 'Produk Lama A', harga: 12000 },
-      { kode: 'POS-3', isbn: '', nama: 'Produk Lama B', harga: 15000 },
+      { kode: '1023001045', isbn: '', nama: 'Produk Fragmen A', harga: 12000 },
+      { kode: '1123001045', isbn: '', nama: 'Produk Fragmen B', harga: 15000 },
     ],
   });
 
   const inp = w.document.getElementById('pspCariMaster');
-  inp.value = '445566';
+  inp.value = '001045';
   await w.cariMasterManual();
 
   assert.strictEqual(w.document.getElementById('modalJudul').textContent, 'Pilih produk');
   const isi = w.document.getElementById('modalIsi').innerHTML;
-  assert.match(isi, /Kode lama/, 'pengguna diberi tahu ini kode lama');
-  assert.match(isi, /Produk Lama A/);
-  assert.match(isi, /Produk Lama B/);
+  assert.match(isi, /Potongan kode/, 'pengguna tahu ini potongan kode');
+  assert.match(isi, /Produk Fragmen A/);
+  assert.match(isi, /Produk Fragmen B/);
 
   // Pengguna memilih satu produk → modal jumlah memakai produk pilihan itu.
-  w.pilihDariMaster('POS-3');
-  assert.match(w.document.getElementById('modalIsi').innerHTML, /Ditemukan lewat kode lama/);
-  assert.strictEqual(w.document.getElementById('ppKode').value, 'POS-3');
-  assert.strictEqual(w.document.getElementById('ppNama').value, 'Produk Lama B');
+  w.pilihDariMaster('1123001045');
+  assert.match(w.document.getElementById('modalIsi').innerHTML, /Ditemukan dari potongan kode/);
+  assert.strictEqual(w.document.getElementById('ppKode').value, '1123001045');
+  assert.strictEqual(w.document.getElementById('ppNama').value, 'Produk Fragmen B');
 });
 
 test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', async () => {

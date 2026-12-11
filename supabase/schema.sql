@@ -302,57 +302,14 @@ begin
   return n;
 end $$;
 
--- Kode lama 6 digit sering hanya tersimpan di kolom lain tabel produk POS
--- (barcode, kode_lama, sku, ...), bukan di kolom kode utama, sehingga tidak
--- ikut tersalin ke master_produk. Fungsi ini mencari angka 6 digit tersebut
--- di semua kolom teks yang namanya berbau kode, lalu mengembalikan kode utama
--- produk yang cocok (maks. 200) agar bisa dipetakan ke master_produk.
-create or replace function pameran.f_kode_pos_dari_kode_lama(p_kode text)
-returns text[]
-language plpgsql security definer set search_path = pameran, public, extensions as $$
-declare
-  v_rel regclass := to_regclass('public.products');
-  v_norm text := pameran.f_norm_kode(p_kode);
-  c_kode text;
-  v_kolom text[];
-  v_syarat text;
-  v_sql text;
-  v_hasil text[];
-begin
-  if v_rel is null or v_norm !~ '^[0-9]{6}$' then return '{}'; end if;
-  c_kode := pameran.f_kolom(v_rel, array['code', 'kode', 'sku', 'product_code', 'barcode', 'isbn']);
-  if c_kode is null then return '{}'; end if;
-
-  -- Hanya kolom bertipe teks yang namanya mirip kode; kolom seperti nama/harga
-  -- dilewati supaya tidak ada kecocokan palsu dan kueri tetap ringan.
-  select array_agg(a.attname::text) into v_kolom
-    from pg_attribute a
-   where a.attrelid = v_rel
-     and a.attnum > 0
-     and not a.attisdropped
-     and a.atttypid in ('text'::regtype, 'varchar'::regtype, 'bpchar'::regtype)
-     and a.attname ~* '(kode|code|barcode|isbn|ean|sku|old|lama|legacy|serial)';
-  if coalesce(array_length(v_kolom, 1), 0) = 0 then return '{}'; end if;
-
-  select string_agg(
-           format('pameran.f_norm_kode(coalesce(p.%I::text, %L)) = %L', k, '', v_norm),
-           ' or ')
-    into v_syarat
-    from unnest(v_kolom) k;
-
-  v_sql := format(
-    'select array_agg(distinct x.k) from ('
-    '  select btrim(p.%1$I::text) as k from public.products p'
-    '   where (%2$s) and coalesce(btrim(p.%1$I::text), %3$L) <> %3$L'
-    '   limit 200) x',
-    c_kode, v_syarat, '');
-
-  execute v_sql into v_hasil;
-  return coalesce(v_hasil, '{}');
-end $$;
+-- Versi lama menelusuri kolom kode alternatif di tabel POS; logikanya keliru
+-- karena "kode lama" 6 digit sebenarnya potongan (ekor) kode utuh di master.
+-- Dibuang agar tidak meninggalkan fungsi yatim di database.
+drop function if exists pameran.f_kode_pos_dari_kode_lama(text);
 
 -- Cari persis (kode/ISBN, toleran ISBN-10/13 & nol di depan) lebih dulu;
--- bila tidak ada, cari kata kunci pada nama/kode/isbn (maks. 50 hasil).
+-- lalu potongan 6 digit ekor kode utuh; bila tidak ada, cari kata kunci pada
+-- nama/kode/isbn (maks. 50 hasil).
 create or replace function pameran.cari_master(p_q text, p_exact boolean default false)
 returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
@@ -364,7 +321,6 @@ declare
   m record;
   total bigint;
   hasil jsonb;
-  kl text[];
 begin
   if q = '' then raise exception 'Kode atau kata kunci kosong'; end if;
   if length(q) > 100 then raise exception 'Kata kunci terlalu panjang'; end if;
@@ -406,30 +362,30 @@ begin
      limit 1;
   end if;
 
-  -- Kode lama 6 digit: produknya bisa jadi hanya punya kode itu di tabel POS.
-  -- Petakan semua produk yang cocok ke master_produk; bila lebih dari satu
-  -- produk memakai kode lama yang sama, kembalikan semuanya supaya pengguna
-  -- memilih barang yang benar lewat modal pilihan.
+  -- Potongan kode: pengguna kadang memindai/mengetik 6 digit terakhir dari
+  -- kode utuh (mis. 001045 untuk 1023001045). Bila kecocokan persis tidak ada,
+  -- cari produk yang kode atau ISBN-nya berakhiran potongan itu. Bila lebih
+  -- dari satu produk memakai potongan yang sama, kembalikan semuanya agar
+  -- pengguna memilih barang yang benar lewat modal pilihan.
   if not found and q ~ '^[0-9]{6}$' then
-    kl := pameran.f_kode_pos_dari_kode_lama(q);
-    if coalesce(array_length(kl, 1), 0) > 0 then
-      select coalesce(jsonb_agg(jsonb_build_object(
-               'kode', x.kode, 'isbn', x.isbn, 'nama', x.nama, 'harga', x.harga) order by x.id), '[]'::jsonb)
-        into hasil
-        from pameran.master_produk x
-       where pameran.f_norm_kode(x.kode) = any (select pameran.f_norm_kode(k) from unnest(kl) k)
-          or (x.isbn <> '' and pameran.f_norm_kode(x.isbn) = any (select pameran.f_norm_kode(k) from unnest(kl) k));
-      if jsonb_array_length(hasil) = 1 then
-        return jsonb_build_object('exact', hasil->0, 'hasil', '[]'::jsonb,
-                                  'total', 1, 'kodeLama', q);
-      elsif jsonb_array_length(hasil) > 1 then
-        return jsonb_build_object('exact', null, 'hasil', hasil,
-                                  'total', jsonb_array_length(hasil), 'kodeLama', q);
-      end if;
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'kode', x.kode, 'isbn', x.isbn, 'nama', x.nama, 'harga', x.harga) order by x.id), '[]'::jsonb)
+      into hasil
+      from pameran.master_produk x
+     where right(pameran.f_norm_kode(x.kode), 6) = pameran.f_norm_kode(q)
+        or right(pameran.f_norm_kode(x.isbn), 6) = pameran.f_norm_kode(q);
+    if jsonb_array_length(hasil) = 1 then
+      return jsonb_build_object('exact', hasil->0, 'hasil', '[]'::jsonb,
+                                'total', 1, 'potongan', q);
+    elsif jsonb_array_length(hasil) > 1 then
+      return jsonb_build_object('exact', null, 'hasil', hasil,
+                                'total', jsonb_array_length(hasil), 'potongan', q);
     end if;
   end if;
 
-  if found then
+  -- Jangan memakai FOUND di sini: SELECT dengan agregat (jsonb_agg) selalu
+  -- mengembalikan satu baris, sehingga FOUND bisa true walau tidak ada produk.
+  if m.kode is not null then
     return jsonb_build_object(
       'exact', jsonb_build_object('kode', m.kode, 'isbn', m.isbn, 'nama', m.nama, 'harga', m.harga),
       'hasil', '[]'::jsonb, 'total', 1);
@@ -1013,7 +969,6 @@ revoke execute on function pameran.f_norm_kode(text) from public, anon, authenti
 revoke execute on function pameran.f_kolom(regclass, text[]) from public, anon, authenticated;
 revoke execute on function pameran.f_tipe_kolom(regclass, text) from public, anon, authenticated;
 revoke execute on function pameran.f_sync_master_pos() from public, anon, authenticated;
-revoke execute on function pameran.f_kode_pos_dari_kode_lama(text) from public, anon, authenticated;
 revoke execute on function pameran.f_norm_event(text) from public, anon, authenticated;
 revoke execute on function pameran.f_tgl(text) from public, anon, authenticated;
 revoke execute on function pameran.f_int(jsonb, text) from public, anon, authenticated;
