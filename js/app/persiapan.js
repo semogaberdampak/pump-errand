@@ -213,10 +213,12 @@
     if (r.exact) { bukaModalJumlah(r.exact); return true; }
     if (r.hasil && r.hasil.length) { tampilkanPilihanMaster(r.hasil, r.total); return true; }
     // Tidak ketemu: tampilkan di modal (bukan toast sekilas) beserta teks yang terbaca, supaya mudah ditelusuri
+    const n = Store.normKode(teks);
+    const sepertiIsbn = /^(97[89])?[0-9]{9}[0-9X]$/.test(n);
     showModalBox('Produk tidak ditemukan', `
       <p>${hanyaPersis ? 'Kode yang terbaca' : 'Yang dicari'}: <strong>${esc(String(teks).slice(0, 60))}</strong></p>
       <p class="rekap-note">Tidak ada produk dengan <em>kode</em> / <em>isbn</em> tersebut${hanyaPersis ? '' : ' (atau judul yang mengandung kata itu)'} di <strong>produk POS</strong> maupun <strong>master produk pameran</strong>.
-      Periksa kode di aplikasi POS, atau ketik judulnya di kolom pencarian.</p>`,
+      ${sepertiIsbn ? 'Kode ini berbentuk ISBN, jadi hanya ketemu bila produknya punya ISBN itu di master/POS. ' : ''}Periksa kode di aplikasi POS, atau ketik judulnya di kolom pencarian.</p>`,
       '<button class="btn btn-primary btn-block" onclick="tutupModal()">Tutup</button>');
     return true;
   }

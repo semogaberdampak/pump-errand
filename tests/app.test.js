@@ -291,15 +291,23 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
   // Objek kamera hanya boleh 1 kunci; resolusi lewat videoConstraints.
   assert.deepStrictEqual(Object.keys(cam), ['facingMode']);
   assert.strictEqual(cam.facingMode, 'environment');
-  // Detector bawaan Chrome sering salah baca CODE_128 → pakai decoder ZXing.
-  assert.strictEqual(cfg.experimentalFeatures.useBarCodeDetectorIfSupported, false,
-    'detector bawaan browser dimatikan agar barcode 1D dibaca akurat');
+  // Dua decoder (BarcodeDetector bawaan + ZXing) harus aktif bergantian:
+  // label Code 128 hanya terbaca detektor bawaan, QR/EAN-13 oleh keduanya.
+  assert.strictEqual(cfg.experimentalFeatures.useBarCodeDetectorIfSupported, true,
+    'detector bawaan browser tetap dipakai bersama ZXing');
+  assert.strictEqual(pindai.disableFlip, true, 'frame cermin tidak dipindai');
   assert.strictEqual(pindai.videoConstraints.width.ideal, 1280, 'kamera minta resolusi lebih tinggi untuk 1D');
   assert.strictEqual(pindai.videoConstraints.facingMode, 'environment');
   const kotak = pindai.qrbox(360, 640);
   assert.ok(kotak.width > kotak.height, 'kotak pindai melebar untuk barcode 1D');
 
   await w.Scanner.tutup();
+});
+
+test('vendor scanner: TRY_HARDER ZXing tetap menyala', () => {
+  const vendor = fs.readFileSync(path.join(ROOT, 'vendor', 'html5-qrcode.min.js'), 'utf8');
+  assert.match(vendor, /DecodeHintType\.TRY_HARDER,!0\)/,
+    'tambalan TRY_HARDER hilang — barcode 1D akan sering gagal terbaca');
 });
 
 test('master butuh internet: tanpa koneksi tampil galat + tombol coba lagi', async () => {

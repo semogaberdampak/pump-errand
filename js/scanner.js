@@ -4,6 +4,11 @@
    Memakai html5-qrcode (vendor/html5-qrcode.min.js, tanpa CDN
    agar tetap jalan offline). Library 368 KB itu BARU dimuat saat
    scan pertama dibuka — tidak memperlambat pembukaan aplikasi.
+
+   Catatan vendor: pada bundel ini DecodeHintType.TRY_HARDER diubah
+   dari false → true (satu tempat, di shim ZXing) karena barcode 1D
+   Code 128 di label produk sering gagal terbaca tanpa mode itu.
+   Bila vendor diperbarui, tambal lagi baris tersebut.
    Kamera hanya jalan di HTTPS atau localhost. Selalu ada kolom
    ketik manual sebagai cadangan.
 
@@ -134,11 +139,12 @@
         try { lama.clear(); } catch (e) { /* abaikan */ }
       }
       const fmt = global.Html5QrcodeSupportedFormats;
-      // useBarCodeDetectorIfSupported:false memaksa decoder ZXing bawaan library.
-      // Detector bawaan Chrome (BarcodeDetector) sering salah baca CODE_128 di
-      // Android — karakter bisa hilang sehingga kode produk jadi beda
-      // (mis. 1023001045 → 10230045). Untuk barcode 1D, ZXing lebih akurat.
-      const cfg = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: false } };
+      // Biarkan library memakai dua decoder secara bergantian: BarcodeDetector
+      // bawaan Chrome dan ZXing. Label Code 128 di sini hanya terbaca oleh
+      // detektor bawaan (ZXing murni gagal), sedangkan QR/EAN-13 lancar di
+      // keduanya — jadi keduanya perlu aktif. Salah baca sesaat dari detektor
+      // bawaan disaring oleh syarat 2 frame senada di terima().
+      const cfg = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
       if (fmt) {
         // Sertakan seluruh format 1D yang umum di barcode buku/produk,
         // bukan hanya QR. Format yang tidak dikenal library akan diabaikan.
@@ -154,6 +160,10 @@
         { facingMode: 'environment' },
         {
           fps: 10,
+          // Jangan pindai frame yang dibalik (mirror): barcode 1D pada label
+          // putih tidak perlu dibalik, dan frame cermin hanya memperbesar
+          // kemungkinan hasil baca ngawur sekaligus memakan waktu.
+          disableFlip: true,
           // Resolusi lebih tinggi: barcode 1D (garis tipis) butuh ketajaman
           // lebih dari QR; kamera default 640×480 sering membuat garis kabur.
           videoConstraints: {
