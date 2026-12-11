@@ -173,6 +173,33 @@
     inp.value = v;
   };
 
+  /* ---- Modal keranjang (pop-up) ----
+     Keranjang & pembayaran kini tampil sebagai pop-up di atas halaman;
+     halaman belakang tidak bergerak/tidak ikut scroll (body.keranjang-open).
+     Modal terbuka dari tombol "Tambah ke Keranjang", bilah total (dock),
+     tombol ringkas "Lihat Keranjang", dan koreksi transaksi. Jalur scan
+     (gun/kamera) sengaja TIDAK membuka modal agar pemindaian massal tetap
+     cepat — cukup renderKeranjang() + toast/nada. Menutup modal (x, klik
+     luar, Escape, "Tambah produk lain") tidak menghapus isi keranjang. */
+  window.bukaModalKeranjang = function (fokusTunai) {
+    const el = $('modalKeranjang');
+    if (!el) return;
+    el.classList.add('open');
+    document.body.classList.add('keranjang-open');
+    if (fokusTunai) setTimeout(() => { const inp = $('pmTunai'); if (inp) inp.focus(); }, 50);
+  };
+
+  window.tutupModalKeranjang = function () {
+    const el = $('modalKeranjang');
+    if (el) el.classList.remove('open');
+    document.body.classList.remove('keranjang-open');
+  };
+
+  window.modalKeranjangTerbuka = function () {
+    const el = $('modalKeranjang');
+    return !!(el && el.classList.contains('open'));
+  };
+
   window.tambahKeKeranjang = function () {
     if (!S.produkTerpilih) { toast('Pilih produk dulu', 'err'); return; }
     const qty = parseInt($('pmQty').value, 10);
@@ -193,6 +220,7 @@
     const sisa = stokTersisa(kodeTambah);
     if (sisa < 0) toast('Ditambah, tetapi melebihi stok tercatat (selisih ' + Math.abs(sisa) + ' pcs)', 'error');
     else toast('Ditambah ke keranjang', 'ok');
+    window.bukaModalKeranjang();   // pop-up keranjang langsung tampil, tanpa naik-turun halaman
   };
 
   window.hapusKeranjang = function (i) {
@@ -220,9 +248,7 @@
   window.dockBayar = function () {
     const metode = ($('pmMetode').value) || 'TUNAI';
     if (metode === 'TUNAI' && ($('pmTunai').value || '') === '') {
-      const row = $('pmBayarRow');
-      if (row && row.scrollIntoView) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setTimeout(() => { const el = $('pmTunai'); if (el) el.focus(); }, 300);
+      window.bukaModalKeranjang(true);   // pop-up keranjang + fokus uang diterima, halaman tak bergerak
       toast('Isi uang diterima dulu', 'error');
       return;
     }
@@ -269,6 +295,7 @@
     const pesan = S.koreksiDari ? 'Batalkan koreksi? Transaksi lama tetap berlaku.' : 'Batalkan transaksi ini? Isi keranjang akan dikosongkan.';
     if ((S.keranjang.length || S.koreksiDari) && !confirm(pesan)) return;
     S.trxAktif = false;
+    window.tutupModalKeranjang();
     resetFormTransaksi();
     renderPanelTransaksi();
     renderKeranjang();
@@ -322,7 +349,7 @@
         const deras = buf.length >= 4 && Date.now() - mulai < 400;
         lupakan();
         if (!deras) return;
-        if (document.querySelector('#modalUmum.open, #scanOverlay.open')) return;
+        if (document.querySelector('#modalUmum.open, #modalKeranjang.open, #scanOverlay.open')) return;
         if (!document.querySelector('#scr-pameran.active')) return;
         if (!S.trxAktif) { toast('Tekan “Transaksi Baru” dulu sebelum scan', 'error'); return; }
         e.preventDefault();
@@ -530,6 +557,14 @@
     }
     $('pmTotItem').textContent = S.keranjang.reduce((a, k) => a + k.qty, 0);
     $('pmBayarRow').style.display = S.keranjang.length ? '' : 'none';
+    const btnK = $('pmBtnKeranjang');
+    if (btnK) {
+      btnK.disabled = !S.keranjang.length;
+      const lblK = $('pmBtnKeranjangLabel');
+      if (lblK) lblK.textContent = S.keranjang.length
+        ? 'Lihat Keranjang · ' + S.keranjang.reduce((a, k) => a + k.qty, 0) + ' pcs · ' + rupiah(hitungTotal().total)
+        : 'Keranjang kosong';
+    }
     renderTotal();
     App.updateBadgeNav();
   }
@@ -590,6 +625,7 @@
     });
     const koreksi = !!S.koreksiDari;
     S.trxAktif = false;
+    window.tutupModalKeranjang();
     resetFormTransaksi();
     renderPanelTransaksi();
     renderKeranjang();
@@ -728,7 +764,7 @@
     ubahMetode();
     renderPanelTransaksi();
     renderKeranjang();
-    window.scrollTo({ top: 0 });
+    window.bukaModalKeranjang();   // langsung pop-up keranjang koreksi, tanpa lompat ke atas halaman
   };
 
   /* ---- Status sinkron ---- */
@@ -819,4 +855,7 @@
   App.pasangScanGun = pasangScanGun;
   App.renderDock = renderDock;
   App.tambahDariKode = tambahDariKode;
+  App.bukaModalKeranjang = window.bukaModalKeranjang;
+  App.tutupModalKeranjang = window.tutupModalKeranjang;
+  App.modalKeranjangTerbuka = window.modalKeranjangTerbuka;
 })(window.App = window.App || {});

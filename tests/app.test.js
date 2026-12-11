@@ -489,3 +489,53 @@ test('diskon FIX: checklist aktif → semua item + transaksi berikutnya otomatis
   assert.strictEqual(w.document.getElementById('pmTotRp').textContent, 'Rp 10.000');
   assert.strictEqual(Store.getDiskonFix(ev.id).aktif, false);
 });
+
+test('modal keranjang: tambah manual membuka pop-up, scan tidak, simpan menutup', async () => {
+  const w = await boot();
+  const { Store, App } = w;
+  const d = w.document;
+  // id lama masih persis satu (tidak duplikat saat dipindah ke modal)
+  for (const id of ['pmKeranjang','pmTotItem','pmSubtotal','pmDiskonRow','pmDiskonRp','pmTotRp','pmBayarRow','pmMetode','pmTunai','pmKembalian'])
+    assert.strictEqual(d.querySelectorAll('#'+id).length, 1, 'id tunggal: '+id);
+  const modal = d.getElementById('modalKeranjang');
+  assert.ok(modal, 'modalKeranjang ada');
+  assert.strictEqual(modal.parentElement, d.body, 'modal di level body agar halaman belakang diam');
+
+  w.buatEventBaru();
+  d.getElementById('evNama').value = 'Pameran Modal';
+  d.getElementById('evTanggal').value = Store.tglWIB();
+  w.simpanEventBaru();
+  Store.setProdukPameran(Store.getActiveEvent().id, [{ kode:'M1', nama:'Buku Modal', harga:10000, jumlah:5 }]);
+  await w.mulaiTransaksiBaru();
+
+  // Jalur scan gun: item masuk tanpa membuka modal (pemindaian tetap cepat)
+  App.tambahDariKode('M1');
+  assert.strictEqual(App.state.keranjang.length, 1);
+  assert.strictEqual(modal.classList.contains('open'), false, 'scan tidak membuka modal');
+  assert.strictEqual(d.getElementById('pmBtnKeranjang').disabled, false, 'tombol ringkas aktif setelah ada isi');
+
+  // Tombol ringkas membuka modal
+  w.bukaModalKeranjang();
+  assert.strictEqual(modal.classList.contains('open'), true);
+  assert.strictEqual(d.body.classList.contains('keranjang-open'), true, 'body terkunci scroll');
+  w.tutupModalKeranjang();
+  assert.strictEqual(modal.classList.contains('open'), false);
+  assert.strictEqual(d.body.classList.contains('keranjang-open'), false);
+  assert.strictEqual(App.state.keranjang.length, 1, 'menutup modal tidak mengosongkan keranjang');
+
+  // Klik "Tambah ke Keranjang" manual -> modal langsung terbuka
+  w.pilihKode('M1');
+  w.tambahKeKeranjang();
+  assert.strictEqual(modal.classList.contains('open'), true, 'tambah manual membuka modal');
+  assert.strictEqual(App.state.keranjang.length, 1, 'produk sama digabung qty-nya'); // qty jadi 2 pada item sama
+
+  // Dock "Bayar" dengan tunai kosong membuka modal + tidak error
+  d.getElementById('pmMetode').value = 'TUNAI'; d.getElementById('pmTunai').value = '';
+  w.tutupModalKeranjang(); w.dockBayar();
+  assert.strictEqual(modal.classList.contains('open'), true, 'dock bayar tunai kosong membuka modal');
+
+  // Bayar dari dalam modal tetap jalan dan menutup modal
+  d.getElementById('pmMetode').value = 'QRIS'; w.ubahMetode(); w.simpanTransaksi();
+  assert.strictEqual(Store.getTransaksi(Store.getActiveEvent().id).length, 1);
+  assert.strictEqual(modal.classList.contains('open'), false, 'modal tertutup setelah tersimpan');
+});

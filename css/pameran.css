@@ -1197,3 +1197,16 @@ body.dock-open main.content { padding-bottom: calc(var(--space-4) + 96px + 72px 
 .diskon-fix-check input[type="checkbox"] { width:24px; height:24px; min-width:24px; min-height:24px; accent-color:var(--accent); cursor:pointer; margin:0; }
 .diskon-fix-nilai { display:grid; grid-template-columns:76px minmax(0,1fr); gap:var(--space-2); }
 .diskon-fix-nilai select, .diskon-fix-nilai input { min-height:40px; padding-top:4px; padding-bottom:4px; }
+/* ---- Modal keranjang (pop-up): halaman belakang diam, kotak modal yang scroll ---- */
+body.keranjang-open { overflow: hidden; }
+#modalKeranjang { z-index: 210; } /* di atas dock (90) & modal umum (200), di bawah toast (300) */
+.modal-keranjang { gap: var(--space-3); }
+.keranjang-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
+.keranjang-close {
+  flex:none; width:40px; height:40px; min-width:40px; border-radius:var(--radius-full); cursor:pointer;
+  border:1px solid var(--border-color); background:var(--card-bg-sub); color:var(--text-main);
+  font-size:22px; line-height:1; display:inline-flex; align-items:center; justify-content:center;
+}
+.keranjang-close:active { transform:scale(.92); }
+.keranjang-ringkas .btn[disabled] { opacity:.55; }
+
