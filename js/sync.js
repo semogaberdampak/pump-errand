@@ -98,6 +98,8 @@
             await DB.batalkanTransaksiPameran({ event: op.event, tgl: op.tgl, id: op.payload.id, alasan: op.payload.alasan });
           }
           buangOp(op.qid);
+          // Beri tahu perangkat lain di cabang ini agar langsung menarik data.
+          if (global.Realtime) global.Realtime.kirim('transaksi', { event: op.event });
           umumkan();
         } catch (err) {
           if (err.jaringan) break;                    // koneksi bermasalah → coba lagi nanti

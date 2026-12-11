@@ -26,6 +26,7 @@
     catatAktivitas();
     mulaiPemantauIdle();
     Sync.flush(); // kirim antrean yang tertinggal (mis. saat sesi sebelumnya habis / offline)
+    if (window.Realtime) Realtime.mulai();   // sinyal perubahan antar perangkat
   }
 
   window.aksiLogin = async function (e) {
@@ -46,6 +47,7 @@
 
   window.keluarLogin = function () {
     try { localStorage.removeItem(K_AKTIF); localStorage.removeItem(K_LAYAR); } catch (e) { /* abaikan */ }
+    if (window.Realtime) Realtime.hentikan();
     DB.logout();
     location.reload();
   };

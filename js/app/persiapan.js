@@ -313,6 +313,7 @@
       renderProdukPameran();
       if (document.querySelector('#scr-penginputan.active')) App.renderPenginputan();
       toast((r.diperbarui ? 'Diperbarui: ' : 'Tersimpan: ') + r.produk.nama.slice(0, 30) + ' × ' + r.produk.jumlah, 'ok');
+      if (window.Realtime) Realtime.kirim('produk', { event: ev.nama });
     } catch (err) {
       toast('Gagal simpan ke database: ' + err.message, 'error');
       btn.disabled = false; btn.textContent = 'Simpan';
@@ -348,6 +349,7 @@
       tutupModal();
       renderProdukPameran();
       toast('Produk dihapus dari daftar', 'ok');
+      if (window.Realtime) Realtime.kirim('produk', { event: ev.nama });
     } catch (err) {
       toast('Gagal menghapus: ' + err.message, 'error');
     }

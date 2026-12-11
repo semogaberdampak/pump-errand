@@ -256,7 +256,7 @@
   const batalkanTransaksiPameran = (p) => call('batalkanTransaksiPameran', p);     // {event, tgl, id, alasan}
 
   global.DB = {
-    getUrl, getSession, setSession, call,
+    getUrl, getKey: () => SUPABASE_ANON_KEY, getSession, setSession, call,
     login, logout,
     listUsers, runTest,
     cariMaster, gabungEvent, daftarEvent,

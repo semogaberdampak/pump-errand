@@ -8,7 +8,7 @@
    - POST ke Supabase selalu langsung ke jaringan.
    Instalasi toleran: satu file gagal di-cache tidak membatalkan SW.
    ============================================================ */
-const CACHE = 'pameran-v23';
+const CACHE = 'pameran-v24';
 const ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const ASSETS = [
   './js/supabase.js',
   './js/store.js',
   './js/sync.js',
+  './js/realtime.js',
   './js/scanner.js',
   './js/app/core.js',
   './js/app/audio.js',

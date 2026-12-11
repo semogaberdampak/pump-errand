@@ -12,6 +12,7 @@ css/tokens.css    → variabel desain (:root, dark) disalin dari index-scanstock
 css/pameran.css   → layout & komponen khusus aplikasi pameran
 js/store.js       → lapisan data localStorage, ternormalisasi per event
 js/supabase.js    → klien Supabase (login/RBAC + baca/tulis data lewat RPC)
+js/realtime.js    → sinyal perubahan antar perangkat (Supabase Realtime broadcast; data tetap lewat RPC)
 supabase/schema.sql → skema database + fungsi RPC (jalankan sekali di SQL Editor)
 js/app.js         → bootstrap: tunggu penyimpanan siap, pulihkan sesi, shortcut, sinkron otomatis
 js/app/core.js    → state bersama (App.state), utilitas, modal, navigasi layar, tema

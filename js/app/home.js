@@ -94,6 +94,8 @@
     try {
       const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
       if (!r || !r.tglMulai) return ev;
+      // Agenda baru / periode melebar → beri tahu perangkat lain di cabang ini.
+      if (window.Realtime && (!r.sudahAda || r.diperluas)) Realtime.kirim('agenda', { event: ev.nama });
       const mulai = r.tglMulai;
       const selesai = r.tglSelesai || r.tglMulai;
       const label = labelRentang(mulai, selesai);

@@ -65,8 +65,33 @@
       Sync.flush();
       if (App.sinkronDaftarEvent) App.sinkronDaftarEvent(true);
       if (Sync.onTick) Sync.onTick();
+      if (window.Realtime) Realtime.mulai();
     });
     Sync.mulaiOtomatis();
+
+    // Sinyal realtime: perangkat lain langsung menarik data begitu ada
+    // perubahan (agenda, produk, atau transaksi). Bila realtime tidak
+    // tersedia, sinkron berkala tetap berjalan seperti biasa.
+    if (window.Realtime) {
+      Realtime.onUbah(function (info) {
+        const jenis = (info && info.jenis) || 'transaksi';
+        if (jenis === 'agenda') {
+          if (App.sinkronDaftarEvent) App.sinkronDaftarEvent(true);
+          return;
+        }
+        const ev = Store.getActiveEvent();
+        if (!ev) {
+          if (App.sinkronDaftarEvent) App.sinkronDaftarEvent(true);
+          return;
+        }
+        if (jenis === 'produk') {
+          if (App.syncProdukPameran) App.syncProdukPameran(true);
+          return;
+        }
+        Sync.tarik(ev);
+      });
+      Realtime.mulai();
+    }
 
     // Klik luar modal menutup
     $('modalUmum').addEventListener('click', function (e) {

@@ -424,6 +424,18 @@ test('potongan kode 6 digit: beberapa produk → modal pilihan, lalu modal jumla
   assert.strictEqual(w.document.getElementById('ppNama').value, 'Produk Fragmen B');
 });
 
+test('realtime: aman tanpa sesi / koneksi dan tidak mengganggu sinkron berkala', async () => {
+  const w = await boot();
+  assert.ok(w.Realtime, 'modul realtime termuat');
+  assert.strictEqual(w.Realtime.tersambung(), false);
+  assert.strictEqual(w.Realtime.mulai(), false, 'tanpa sesi tidak mencoba menyambung');
+  assert.strictEqual(w.Realtime.kirim('agenda'), false, 'tanpa koneksi, kirim mengembalikan false');
+  let dipanggil = 0;
+  w.Realtime.onUbah(() => { dipanggil += 1; });
+  assert.doesNotThrow(() => w.Realtime.hentikan());
+  assert.strictEqual(dipanggil, 0, 'listener hanya dipanggil saat ada ping masuk');
+});
+
 test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', async () => {
   const w = await boot();
   assert.ok(w.App.suara, 'App.suara tersedia');

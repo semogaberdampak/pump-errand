@@ -44,6 +44,11 @@ di perangkat ini tanpa perlu membuat ulang agenda.
 di dalam `tgl_mulai` s.d. `tgl_selesai` agenda. Bila perangkat lain membuka
 agenda dengan rentang lebih lebar, rentang agenda ikut melebar (tidak pernah
 menyempit), sehingga data lama tetap sah. Saat menjalankan ulang `schema.sql`,
+**Realtime.** Selain sinkron berkala, aplikasi memakai channel broadcast
+`pameran-<cabang>` di Supabase Realtime yang hanya mengirim sinyal "ada
+perubahan" — data tetap diambil lewat RPC ber-JWT, jadi tidak ada tabel yang
+perlu dibuka atau ditambahkan ke publication. Bila realtime diblokir/ditolak
+(mis. akses publik channel dimatikan), aplikasi otomatis memakai sinkron berkala.
 agenda lama otomatis didaftarkan dari tanggal data yang sudah ada.
 
 Tidak perlu mengubah **Project Settings → API → Exposed schemas**, tidak perlu
