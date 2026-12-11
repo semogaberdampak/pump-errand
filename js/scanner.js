@@ -124,16 +124,21 @@
       const fmt = global.Html5QrcodeSupportedFormats;
       const cfg = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
       if (fmt) {
+        // Sertakan seluruh format 1D yang umum di barcode buku/produk,
+        // bukan hanya QR. Format yang tidak dikenal library akan diabaikan.
         cfg.formatsToSupport = [fmt.QR_CODE, fmt.EAN_13, fmt.EAN_8, fmt.UPC_A, fmt.UPC_E,
-                                fmt.CODE_128, fmt.CODE_39, fmt.ITF];
+                                fmt.UPC_EAN_EXTENSION, fmt.CODE_128, fmt.CODE_39, fmt.CODE_93,
+                                fmt.CODABAR, fmt.ITF];
       }
       qr = new Html5Qrcode('scanReader', cfg);
       await qr.start(
-        { facingMode: 'environment' },
+        // Resolusi lebih tinggi: barcode 1D (garis tipis) butuh ketajaman
+        // lebih dari QR; kamera default 640×480 sering membuat garis kabur.
+        { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
         {
           fps: 10,
-          // Kotak lebar agar barcode 1D (EAN-13 pada buku) ikut terbaca, bukan hanya QR
-          qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.9, 420)), height: Math.floor(Math.min(h * 0.5, 220)) }),
+          // Kotak lebar & pendek: bentuk barcode 1D (EAN/UPC pada buku).
+          qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.92, 480)), height: Math.floor(Math.min(h * 0.45, 220)) }),
         },
         (teks) => { terima(teks, 'kamera'); },
         () => { /* frame tanpa kode: abaikan */ }

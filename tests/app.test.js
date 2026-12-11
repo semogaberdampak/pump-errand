@@ -255,6 +255,65 @@ test('kamera scanner: mulai, jeda saat produk ditemukan, lanjut setelah modal', 
   assert.ok(jejak.includes('berhenti'), 'kamera berhenti saat scanner ditutup');
 });
 
+test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
+  const w = await boot();
+  let cfg = null;
+  let cam = null;
+  let pindai = null;
+
+  class QrTiruan {
+    constructor(id, c) { cfg = c; }
+    start(c, o, cb) { cam = c; pindai = o; return Promise.resolve(); }
+    stop() { return Promise.resolve(); }
+    clear() {}
+    pause() {}
+    resume() {}
+  }
+  w.Html5Qrcode = QrTiruan;
+  // Vendor hanya dimuat saat scanner dipakai; di jsdom enum ini tidak ada,
+  // jadi tiru nilai enum resmi html5-qrcode.
+  w.Html5QrcodeSupportedFormats = {
+    QR_CODE: 0, CODABAR: 2, CODE_39: 3, CODE_93: 4, CODE_128: 5, ITF: 8,
+    EAN_13: 9, EAN_8: 10, UPC_A: 14, UPC_E: 15, UPC_EAN_EXTENSION: 16,
+  };
+
+  await w.Scanner.buka({ onKode: () => false });
+  const fmt = w.Html5QrcodeSupportedFormats;
+  for (const nama of ['QR_CODE', 'EAN_13', 'EAN_8', 'UPC_A', 'CODE_128', 'CODE_39']) {
+    assert.ok(cfg.formatsToSupport.includes(fmt[nama]), 'format ' + nama + ' diminta');
+  }
+  assert.strictEqual(cam.facingMode, 'environment');
+  assert.strictEqual(cam.width.ideal, 1280, 'kamera minta resolusi lebih tinggi untuk 1D');
+  const kotak = pindai.qrbox(360, 640);
+  assert.ok(kotak.width > kotak.height, 'kotak pindai melebar untuk barcode 1D');
+
+  await w.Scanner.tutup();
+});
+
+test('master offline: scan tetap jalan memakai cache produk tersimpan', async () => {
+  const w = await boot();
+  const { Store } = w;
+
+  w.buatEventBaru();
+  w.document.getElementById('evNama').value = 'Pameran Offline';
+  w.document.getElementById('evTanggal').value = Store.tglWIB();
+  w.simpanEventBaru();
+
+  // Cache master hasil pencarian online sebelumnya (kode tersimpan uppercase).
+  Store.setProducts([{ kode: 'BK-001', isbn: '9780306406157', nama: 'Buku Offline', harga: 70000 }]);
+
+  // Sesi masih berlaku, tetapi fetch di jsdom selalu gagal → galat jaringan.
+  w.DB.setSession({ access: 'token-uji', refresh: 'refresh-uji', exp: Date.now() + 3600e3 });
+  const inp = w.document.getElementById('pspCariMaster');
+  inp.value = '978-0-306-40615-7';
+  await w.cariMasterManual();
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.strictEqual(w.document.getElementById('modalJudul').textContent, 'Produk Pameran',
+    'produk dari cache langsung dibuka, bukan modal galat');
+  assert.match(w.document.getElementById('modalIsi').innerHTML, /Buku Offline/);
+});
+
 test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', async () => {
   const w = await boot();
   assert.ok(w.App.suara, 'App.suara tersedia');

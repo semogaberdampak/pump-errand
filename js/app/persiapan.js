@@ -185,7 +185,7 @@
     if (!App.butuhEvent()) return;
     Scanner.buka({
       judul: 'Scan produk fisik',
-      petunjuk: 'Arahkan kamera ke barcode / QR produk. Data ditarik dari master produk.',
+      petunjuk: 'Arahkan kamera ke barcode 1D (EAN/UPC/CODE) atau QR produk — pastikan seluruh barcode masuk kotak. Data ditarik dari master produk.',
       onKode: (teks, sumber) => cariDanPilihMaster(teks, sumber === 'kamera'),
     });
   };
@@ -204,7 +204,26 @@
     toast('Mencari di master produk…');
     let r;
     try { r = await DB.cariMaster({ q: teks, exact: !!hanyaPersis }); }
-    catch (err) { tampilkanGalatMaster(err); return true; }
+    catch (err) {
+      // Sinyal di lokasi pameran bisa putus: jangan gagalkan alur scan bila
+      // produk pernah terbaca sebelumnya — cari di cache master di perangkat.
+      if (err.jaringan) {
+        const lokal = cariMasterLokal(teks, hanyaPersis);
+        if (lokal.exact) {
+          toast('Offline — memakai master produk tersimpan', 'error');
+          bukaModalJumlah(lokal.exact);
+          return true;
+        }
+        if (lokal.hasil.length) {
+          toast('Offline — memakai master produk tersimpan', 'error');
+          tampilkanPilihanMaster(lokal.hasil, lokal.total, true);
+          return true;
+        }
+      }
+      tampilkanGalatMaster(err, teks, hanyaPersis);
+      return true;
+    }
+    simpanMasterKeCache(r);
     if (r.exact) { bukaModalJumlah(r.exact); return true; }
     if (r.hasil && r.hasil.length) { tampilkanPilihanMaster(r.hasil, r.total); return true; }
     // Tidak ketemu: tampilkan di modal (bukan toast sekilas) beserta teks yang terbaca, supaya mudah ditelusuri
@@ -216,20 +235,100 @@
     return true;
   }
 
-  function tampilkanGalatMaster(err) {
-    let pesan = esc(err.message || 'Galat tidak diketahui');
-    if (err.jaringan) pesan = 'Tidak ada koneksi ke server. Periksa internet lalu coba lagi.';
-    else if (/Aksi tidak dikenal/i.test(err.message || '')) {
-      pesan = 'Fungsi database belum terpasang. Jalankan <strong>supabase/schema.sql</strong> di SQL Editor Supabase, lalu coba lagi.';
+  /* ---------------- Master produk offline ----------------
+     Setiap hasil pencarian yang berhasil disimpan ke cache lokal
+     (Store.products), sehingga scan berikutnya tetap jalan tanpa internet. */
+  function isbn10Dari13(n) {
+    const d = String(n).slice(3, 12);
+    let s = 0;
+    for (let i = 0; i < 9; i++) s += (d.charCodeAt(i) - 48) * (11 - i);
+    const c = (11 - (s % 11)) % 11;
+    return d + (c === 10 ? 'X' : String(c));
+  }
+  function isbn13Dari10(n) {
+    const d = '978' + String(n).slice(0, 9);
+    let s = 0;
+    for (let i = 0; i < 12; i++) s += (d.charCodeAt(i) - 48) * (i % 2 === 0 ? 1 : 3);
+    return d + String((10 - (s % 10)) % 10);
+  }
+  // Bentuk setara sebuah kode: apa adanya, tanpa nol depan, ISBN-10 ⇄ ISBN-13
+  function varianKode(v) {
+    const n = Store.normKode(v);
+    if (!n) return [];
+    const out = [n];
+    if (/^[0-9]+$/.test(n)) {
+      const t = n.replace(/^0+/, '');
+      if (t && t !== n) out.push(t);
+      if (n.length === 13 && n.slice(0, 3) === '978') out.push(isbn10Dari13(n));
     }
-    showModalBox('Gagal membaca master produk', '<p>' + pesan + '</p>',
-      '<button class="btn btn-primary btn-block" onclick="tutupModal()">Tutup</button>');
+    if (/^[0-9]{9}[0-9X]$/.test(n)) out.push(isbn13Dari10(n));
+    return out;
+  }
+  function cariMasterLokal(teks, hanyaPersis) {
+    const list = Store.getProducts() || [];
+    const dicari = varianKode(teks);
+    const sama = (v) => varianKode(v).some((x) => dicari.indexOf(x) >= 0);
+    const exact = list.find((m) => sama(m.kode) || (m.isbn && sama(m.isbn)));
+    if (exact) {
+      return { exact: { kode: exact.kode, isbn: exact.isbn || '', nama: exact.nama, harga: exact.harga }, hasil: [], total: 1 };
+    }
+    if (hanyaPersis || Store.normKode(teks).length < 3) return { exact: null, hasil: [], total: 0 };
+    const kata = String(teks).toLowerCase().split(/\s+/).filter(Boolean);
+    const hasil = list.filter((m) => {
+      const kol = (m.nama + ' ' + m.kode + ' ' + (m.isbn || '')).toLowerCase();
+      return kata.every((k) => kol.indexOf(k) >= 0);
+    }).slice(0, 50);
+    return { exact: null, hasil, total: hasil.length };
+  }
+  function simpanMasterKeCache(r) {
+    if (!r) return;
+    const masuk = [r.exact].concat(r.hasil || []).filter(Boolean);
+    if (!masuk.length) return;
+    try {
+      // Tulis sekali untuk semua hasil, bukan sekali per produk.
+      const list = Store.getProducts() || [];
+      const posisi = new Map(list.map((p, i) => [String(p.kode || '').trim().toUpperCase(), i]));
+      masuk.forEach((m) => {
+        const kode = String(m.kode || '').trim().toUpperCase();
+        const data = { kode, isbn: m.isbn || '', nama: m.nama, harga: Number(m.harga) || 0 };
+        if (posisi.has(kode)) Object.assign(list[posisi.get(kode)], data);
+        else { posisi.set(kode, list.length); list.push(data); }
+      });
+      Store.setProducts(list);
+    } catch (e) { /* cache gagal ditulis bukan alasan menggagalkan pencarian */ }
   }
 
-  function tampilkanPilihanMaster(list, total) {
+  let galatMasterTerakhir = null; // {teks, persis} untuk tombol "Coba lagi"
+
+  function tampilkanGalatMaster(err, teks, hanyaPersis) {
+    let pesan = esc(err.message || 'Galat tidak diketahui');
+    if (err.jaringan) {
+      galatMasterTerakhir = { teks, persis: hanyaPersis };
+      pesan = 'Tidak ada koneksi ke server. Periksa internet lalu coba lagi.'
+        + '<br><span class="rekap-note">Produk yang belum pernah dibuka di perangkat ini belum tersimpan untuk mode offline.</span>';
+    } else if (/Aksi tidak dikenal/i.test(err.message || '')) {
+      pesan = 'Fungsi database belum terpasang. Jalankan <strong>supabase/schema.sql</strong> di SQL Editor Supabase, lalu coba lagi.';
+    }
+    const tombol = err.jaringan
+      ? '<div class="btn-row"><button class="btn btn-secondary" onclick="tutupModal()">Tutup</button>'
+        + '<button class="btn btn-primary" onclick="cobaLagiMaster()">Coba lagi</button></div>'
+      : '<button class="btn btn-primary btn-block" onclick="tutupModal()">Tutup</button>';
+    showModalBox('Gagal membaca master produk', '<p>' + pesan + '</p>', tombol);
+  }
+
+  window.cobaLagiMaster = function () {
+    const g = galatMasterTerakhir;
+    galatMasterTerakhir = null;
+    tutupModal();
+    if (g) cariDanPilihMaster(g.teks, g.persis);
+  };
+
+  function tampilkanPilihanMaster(list, total, offline) {
     hasilMasterSementara = list;
+    const catatanOffline = offline
+      ? '<p class="rekap-note">Mode offline — hasil dari master produk yang tersimpan di perangkat.</p>' : '';
     const lebih = total && total > list.length ? '<p class="rekap-note">Menampilkan ' + list.length + ' dari ' + total + ' hasil — perjelas kata kunci untuk mempersempit.</p>' : '';
-    showModalBox('Pilih produk', lebih + '<div>' + list.map((m) => `
+    showModalBox('Pilih produk', catatanOffline + lebih + '<div>' + list.map((m) => `
       <div class="result-item" data-kode="${esc(m.kode)}" onclick="pilihDariMaster(this.dataset.kode)">
         <span class="result-nama">${esc(m.nama)}</span>
         <span class="result-sub"><span>${esc(m.kode)}</span><span>${rupiah(m.harga)}</span></span>
