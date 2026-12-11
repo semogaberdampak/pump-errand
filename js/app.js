@@ -36,7 +36,6 @@
       }
       if (e.key === 'Escape') {
         $('pmHasilCari').style.display = 'none';
-        if (window.tutupModalKeranjang) window.tutupModalKeranjang();
         tutupModal();
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'T') {
@@ -97,10 +96,6 @@
     // Klik luar modal menutup
     $('modalUmum').addEventListener('click', function (e) {
       if (e.target === this) tutupModal();
-    });
-    const modalKrj = $('modalKeranjang');
-    if (modalKrj) modalKrj.addEventListener('click', function (e) {
-      if (e.target === this && window.tutupModalKeranjang) window.tutupModalKeranjang();
     });
   });
 })(window.App = window.App || {});

@@ -238,15 +238,39 @@
         </div>
       </div>
 
-      <div class="card keranjang-ringkas" id="pmKeranjangRingkas">
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Keranjang</h3></div>
         <div class="card-body">
-          <button type="button" class="btn btn-secondary btn-block btn-lg" id="pmBtnKeranjang" onclick="bukaModalKeranjang()" disabled>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
-            <span id="pmBtnKeranjangLabel">Keranjang kosong</span>
-          </button>
-          <p class="rekap-note">Keranjang &amp; pembayaran terbuka sebagai pop-up — posisi halaman tidak berubah.</p>
+          <div id="pmKeranjang"></div>
+          <div class="total-row"><span class="label">Total pcs</span><span class="value" id="pmTotItem">0</span></div>
+          <div class="total-row"><span class="label">Subtotal</span><span class="value" id="pmSubtotal">Rp 0</span></div>
+          <div class="total-row" id="pmDiskonRow" style="display:none"><span class="label">Total diskon (semua item)</span><span class="value diskon-nilai" id="pmDiskonRp">− Rp 0</span></div>
+          <div class="total-row grand"><span class="label">Total bayar</span><span class="value" id="pmTotRp">Rp 0</span></div>
+
+          <div id="pmBayarRow" style="display:none" class="form-group">
+            <label class="form-label" for="pmMetode">Metode bayar</label>
+            <select id="pmMetode" onchange="ubahMetode()">
+              <option value="TUNAI">Tunai</option>
+              <option value="QRIS">QRIS</option>
+              <option value="DEBIT">Debit / EDC</option>
+              <option value="TRANSFER">Transfer</option>
+            </select>
+            <div id="pmTunaiBox">
+              <label class="form-label" for="pmTunai" style="margin-top:8px">Uang diterima (Rp)</label>
+              <div class="uang-row">
+                <input type="number" id="pmTunai" min="0" inputmode="numeric" placeholder="0" oninput="hitungKembalian()">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="uangPas()">Uang pas</button>
+              </div>
+              <div class="total-row kembalian-row" id="pmKembalianRow"><span class="label" id="pmKembalianLabel">Kembalian</span><span class="value" id="pmKembalian">Rp 0</span></div>
+            </div>
+            <button class="btn btn-primary btn-block btn-lg save-trx-btn" onclick="simpanTransaksi()">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              Simpan Transaksi
+            </button>
+          </div>
         </div>
       </div>
+
       <!-- Bilah lengket: total & tombol bayar selalu terlihat walau keranjang panjang -->
       <div class="trx-dock" id="pmDock" style="display:none">
         <div class="dock-info">
@@ -456,43 +480,6 @@
   </div>
 </div>
 
-<!-- Modal keranjang & pembayaran: pop-up di atas halaman, halaman belakang tidak bergerak/scroll -->
-<div class="modal-overlay" id="modalKeranjang" role="dialog" aria-modal="true" aria-labelledby="pmModalJudul">
-  <div class="modal-box modal-keranjang">
-    <div class="keranjang-head">
-      <h3 class="modal-title" id="pmModalJudul">Keranjang</h3>
-      <button type="button" class="keranjang-close" onclick="tutupModalKeranjang()" aria-label="Tutup keranjang">×</button>
-    </div>
-    <div id="pmKeranjang"></div>
-    <div class="total-row"><span class="label">Total pcs</span><span class="value" id="pmTotItem">0</span></div>
-    <div class="total-row"><span class="label">Subtotal</span><span class="value" id="pmSubtotal">Rp 0</span></div>
-    <div class="total-row" id="pmDiskonRow" style="display:none"><span class="label">Total diskon (semua item)</span><span class="value diskon-nilai" id="pmDiskonRp">− Rp 0</span></div>
-    <div class="total-row grand"><span class="label">Total bayar</span><span class="value" id="pmTotRp">Rp 0</span></div>
-
-    <div id="pmBayarRow" style="display:none" class="form-group">
-      <label class="form-label" for="pmMetode">Metode bayar</label>
-      <select id="pmMetode" onchange="ubahMetode()">
-        <option value="TUNAI">Tunai</option>
-        <option value="QRIS">QRIS</option>
-        <option value="DEBIT">Debit / EDC</option>
-        <option value="TRANSFER">Transfer</option>
-      </select>
-      <div id="pmTunaiBox">
-        <label class="form-label" for="pmTunai" style="margin-top:8px">Uang diterima (Rp)</label>
-        <div class="uang-row">
-          <input type="number" id="pmTunai" min="0" inputmode="numeric" placeholder="0" oninput="hitungKembalian()">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="uangPas()">Uang pas</button>
-        </div>
-        <div class="total-row kembalian-row" id="pmKembalianRow"><span class="label" id="pmKembalianLabel">Kembalian</span><span class="value" id="pmKembalian">Rp 0</span></div>
-      </div>
-      <button class="btn btn-primary btn-block btn-lg save-trx-btn" onclick="simpanTransaksi()">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-        Simpan Transaksi
-      </button>
-    </div>
-    <button type="button" class="btn btn-ghost btn-block" id="pmModalTutup" onclick="tutupModalKeranjang()">Tambah produk lain</button>
-  </div>
-</div>
 <!-- Modal umum -->
 <div class="modal-overlay" id="modalUmum" role="dialog" aria-modal="true">
   <div class="modal-box">
