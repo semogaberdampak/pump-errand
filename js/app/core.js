@@ -87,6 +87,7 @@
     });
     // Modul sesi dimuat setelah core, jadi dipanggil lewat App saat runtime.
     // panggil() menjaga aplikasi tetap hidup bila satu modul gagal dimuat.
+    if (nama === 'home') { panggil('renderHome'); panggil('sinkronDaftarEvent', true); }
     if (nama === 'persiapan') { panggil('renderPersiapan'); panggil('syncProdukPameran', false); }
     if (nama === 'pameran') { panggil('renderPameran'); panggil('syncProdukPameran', true); panggil('sinkronTransaksi', true); }
     if (nama === 'penginputan') panggil('renderPenginputan');

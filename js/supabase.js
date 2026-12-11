@@ -243,6 +243,7 @@
 
   /* Agenda pameran: identitas bersama antar perangkat (judul + cabang) */
   const gabungEvent = (p) => call('gabungEvent', p);   // {event, tgl, tglSelesai} → {nama, tglMulai, tglSelesai, sudahAda, diperluas}
+  const daftarEvent = () => call('daftarEvent');        // → [{nama, tglMulai, tglSelesai, dibuat}]
 
   /* Persiapan & Pameran: master_produk → produk_pameran */
   const getProdukPameran = (p) => call('getProdukPameran', p);           // {event, tgl} → [{kode,nama,harga,jumlah}]
@@ -258,7 +259,7 @@
     getUrl, getSession, setSession, call,
     login, logout,
     listUsers, runTest,
-    cariMaster, gabungEvent,
+    cariMaster, gabungEvent, daftarEvent,
     getProdukPameran, simpanProdukPameran, hapusProdukPameran,
     getTransaksiPameran, simpanTransaksiPameran, batalkanTransaksiPameran,
   };

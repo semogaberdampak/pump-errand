@@ -55,11 +55,15 @@
     });
     Sync.onTick = function () {
       if (document.querySelector('#scr-pameran.active')) return Sync.tarik(Store.getActiveEvent());
+      // Di layar lain: segarkan daftar agenda agar pameran yang dibuat di
+      // perangkat lain ikut muncul tanpa perlu muat ulang halaman.
+      if (App.sinkronDaftarEvent) return App.sinkronDaftarEvent(true);
     };
     // Kembali ke aplikasi (layar dinyalakan / jendela difokuskan) → kirim
     // antrean lalu tarik transaksi terbaru dari perangkat lain.
     window.addEventListener('focus', function () {
       Sync.flush();
+      if (App.sinkronDaftarEvent) App.sinkronDaftarEvent(true);
       if (Sync.onTick) Sync.onTick();
     });
     Sync.mulaiOtomatis();

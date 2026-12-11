@@ -36,7 +36,9 @@ Dan satu objek di `public`: `public.pameran_rpc_call(action, payload)`.
 dan spasi diabaikan) + cabang. Semua perangkat yang login dengan akun/cabang yang
 sama otomatis memakai satu agenda yang sama, apa pun tanggal mulai yang tersimpan
 di perangkatnya. Tidak ada tabel per pameran: satu tabel `pameran.event` berisi
-satu baris per agenda.
+satu baris per agenda. Daftar agenda ditarik saat beranda dibuka (dan
+berkala ±60 detik), jadi pameran yang dibuat di perangkat lain langsung muncul
+di perangkat ini tanpa perlu membuat ulang agenda.
 
 **Periode tanggal.** Transaksi hanya diterima server bila tanggal WIB-nya berada
 di dalam `tgl_mulai` s.d. `tgl_selesai` agenda. Bila perangkat lain membuka

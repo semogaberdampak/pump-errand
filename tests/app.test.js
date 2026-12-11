@@ -152,6 +152,31 @@ test('buat pameran → persiapan → transaksi tersimpan', async () => {
   assert.ok(rekap.includes('Terjual'), 'rekap punya kolom penjualan');
 });
 
+test('pameran yang dibuat perangkat lain muncul di beranda perangkat ini', async () => {
+  const w = await boot();
+  const { Store, App } = w;
+  w.DB.setSession({
+    access: 'token-uji', refresh: 'refresh-uji', exp: Date.now() + 3600e3,
+    user: { email: 'kasir@pos.id', nama: 'Kasir', cabang: 'Cabang A', role: 'USER' },
+  });
+  w.DB.daftarEvent = async () => ([
+    { nama: 'Pameran Perangkat Lain', tglMulai: '2026-12-01', tglSelesai: '2026-12-03', dibuat: '2026-11-20T00:00:00Z' },
+  ]);
+
+  assert.strictEqual(await App.sinkronDaftarEvent(true), true);
+  const ev = Store.getEvents().find((e) => e.nama === 'Pameran Perangkat Lain');
+  assert.ok(ev, 'agenda dari server ditambahkan ke perangkat ini');
+  assert.strictEqual(ev.tglMulai, '2026-12-01');
+  assert.strictEqual(ev.tglSelesai, '2026-12-03');
+  assert.strictEqual(ev.tanggal, '2026-12-01 s.d. 2026-12-03');
+  assert.ok(w.document.getElementById('homeEventList').innerHTML.includes('Pameran Perangkat Lain'),
+    'agenda tampil di beranda');
+
+  // Tarik ulang tidak menggandakan agenda.
+  await App.sinkronDaftarEvent(true);
+  assert.strictEqual(Store.getEvents().filter((e) => e.nama === 'Pameran Perangkat Lain').length, 1);
+});
+
 test('scan kode tak dikenal ditolak tanpa mengubah keranjang', async () => {
   const w = await boot();
   const { Store, App } = w;

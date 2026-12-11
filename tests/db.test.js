@@ -490,6 +490,14 @@ test('agenda pameran: satu identitas untuk banyak perangkat, periode membatasi t
   // Cabang lain tidak ikut berbagi agenda.
   const lain = await rpc('getTransaksiPameran', { event: 'Pameran Des', tgl: '2026-12-01' }, U_B);
   assert.deepEqual(lain, [], 'agenda dipisahkan per cabang');
+
+  // Perangkat mana pun pada cabang yang sama melihat agenda yang sama di daftar.
+  const daftarA = await rpc('daftarEvent', {}, U_A);
+  const des = daftarA.find((e) => e.nama === 'Pameran Des');
+  assert.ok(des, 'agenda buatan perangkat lain muncul di daftar');
+  assert.equal(des.tglMulai, '2026-12-01');
+  assert.equal(des.tglSelesai, '2026-12-03');
+  assert.deepEqual(await rpc('daftarEvent', {}, U_B), [], 'daftar dipisahkan per cabang');
 });
 
 test('produk yang dipakai transaksi aktif tidak bisa dihapus', async () => {

@@ -274,6 +274,24 @@ begin
     'sudahAda', v_sudah, 'diperluas', v_diperluas);
 end $$;
 
+-- Daftar agenda pada cabang sesi. Dipakai perangkat lain agar pameran yang
+-- dibuat satu perangkat muncul juga di beranda perangkat lainnya.
+create or replace function pameran.f_daftar_event(p_cabang text)
+returns jsonb
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  v_cabang text := btrim(coalesce(p_cabang, ''));
+  hasil jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'nama', nama, 'tglMulai', tgl_mulai, 'tglSelesai', tgl_selesai, 'dibuat', dibuat)
+           order by tgl_mulai desc, nama), '[]'::jsonb)
+    into hasil
+    from pameran.event
+   where cabang = v_cabang;
+  return hasil;
+end $$;
+
 create table if not exists pameran.log_aktivitas (
   id     bigserial primary key,
   waktu  timestamptz not null default now(),
@@ -1003,6 +1021,7 @@ begin
     when 'listUsers' then return pameran.f_list_users();
     when 'test' then return pameran.f_test(p->>'name');
     when 'cariMaster' then return pameran.cari_master(p->>'q', coalesce((p->>'exact')::boolean, false));
+    when 'daftarEvent' then return pameran.f_daftar_event(cabang);
     when 'gabungEvent' then
       -- Identitas agenda = judul + cabang. Semua perangkat dengan akun/cabang
       -- sama otomatis memakai satu agenda (dan satu periode) yang sama.
@@ -1086,6 +1105,7 @@ revoke execute on function pameran.f_varian(text) from public, anon, authenticat
 revoke execute on function pameran.f_catat(text, text) from public, anon, authenticated;
 revoke execute on function pameran.f_event_row(text, text, date) from public, anon, authenticated;
 revoke execute on function pameran.f_gabung_event(text, text, date, date, text) from public, anon, authenticated;
+revoke execute on function pameran.f_daftar_event(text) from public, anon, authenticated;
 revoke execute on function pameran.f_get_produk_pameran(text, text, date) from public, anon, authenticated;
 revoke execute on function pameran.f_simpan_produk_pameran(text, text, date, text, jsonb, jsonb, text) from public, anon, authenticated;
 revoke execute on function pameran.f_hapus_produk_pameran(text, text, date, text) from public, anon, authenticated;

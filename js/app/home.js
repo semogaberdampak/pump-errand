@@ -117,6 +117,78 @@
   App.gabungEventServer = gabungEventServer;
   App.labelRentang = labelRentang;
 
+  /* ---------------- Daftar agenda lintas perangkat ----------------
+     Agenda dibuat di SATU perangkat, tetapi identitasnya di server
+     (judul + cabang). Perangkat lain menarik daftar yang sama, sehingga
+     pameran baru langsung muncul di beranda semua perangkat. */
+  const K_EVENT_HAPUS = 'pameran.eventDihapus';
+  const kunciAgenda = (nama) => String(nama == null ? '' : nama).trim().toLowerCase().replace(/\s+/g, ' ');
+  const daftarEventDihapus = () => Store.baca(K_EVENT_HAPUS, []);
+
+  let sinkronEventJalan = false;
+  async function sinkronDaftarEvent(diam) {
+    if (sinkronEventJalan || !window.DB || !DB.daftarEvent || !DB.getSession()) return false;
+    sinkronEventJalan = true;
+    try {
+      const server = await DB.daftarEvent();
+      const daftar = Store.getEvents().slice();
+      const dihapus = new Set(daftarEventDihapus());
+      const peta = new Map();
+      (server || []).forEach((s) => { if (s && s.nama) peta.set(kunciAgenda(s.nama), s); });
+
+      // 1. Agenda yang hanya ada di perangkat ini → daftarkan ke server agar
+      //    perangkat lain ikut melihatnya.
+      for (const ev of daftar) {
+        const k = kunciAgenda(ev.nama);
+        if (peta.has(k) || dihapus.has(k)) continue;
+        try {
+          const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
+          if (r && r.tglMulai) peta.set(k, r);
+        } catch (err) {
+          console.warn('Daftarkan agenda ke server gagal:', err.message);
+        }
+      }
+
+      // 2. Agenda dari server → tambahkan (atau perbarui periodenya) di sini.
+      let berubah = false;
+      peta.forEach((s, k) => {
+        if (dihapus.has(k)) return;
+        const mulai = s.tglMulai;
+        const selesai = s.tglSelesai || s.tglMulai;
+        const label = labelRentang(mulai, selesai);
+        const ada = daftar.find((ev) => kunciAgenda(ev.nama) === k);
+        if (!ada) {
+          daftar.push({
+            id: Store.uid(), nama: s.nama || k, tanggal: label,
+            tglMulai: mulai, tglSelesai: selesai, catatan: '',
+            dibuat: s.dibuat || new Date().toISOString(), selesai: null, dariServer: true,
+          });
+          berubah = true;
+        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label) {
+          ada.tglMulai = mulai;
+          ada.tglSelesai = selesai;
+          ada.tanggal = label;
+          berubah = true;
+        }
+      });
+
+      if (berubah) {
+        Store.setEvents(daftar);
+        renderHome();
+        const aktif = Store.getActiveEvent();
+        if (aktif && $('homeEventInfo')) $('homeEventInfo').textContent = aktif.nama + ' · ' + aktif.tanggal;
+        if (!diam) toast('Daftar pameran diselaraskan', 'ok');
+      }
+      return true;
+    } catch (err) {
+      console.warn('Sinkron daftar pameran gagal:', err.message);
+      return false;
+    } finally {
+      sinkronEventJalan = false;
+    }
+  }
+  App.sinkronDaftarEvent = sinkronDaftarEvent;
+
   window.bukaEvent = function (id) {
     Store.setActiveId(id);
     S.evtId = id;
@@ -140,6 +212,14 @@
 
   window.konfirmasiHapusEvent = function (id) {
     if (!App.isAdmin()) { tutupModal(); toast('Hanya Admin yang dapat menghapus pameran', 'error'); return; }
+    // Catat judulnya agar agenda yang sudah dihapus tidak muncul lagi saat
+    // daftar agenda ditarik ulang dari server.
+    const evHapus = Store.getEvents().find((e) => e.id === id);
+    if (evHapus) {
+      const k = kunciAgenda(evHapus.nama);
+      const dihapus = daftarEventDihapus();
+      if (dihapus.indexOf(k) < 0) { dihapus.push(k); Store.tulis(K_EVENT_HAPUS, dihapus); }
+    }
     Store.hapusEvent(id);
     try { Sync.buangEvent(id); } catch (e) { console.warn(e); }
     if (S.evtId === id) { S.evtId = null; $('homeEventInfo').textContent = ''; }
