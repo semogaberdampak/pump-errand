@@ -314,12 +314,11 @@
     dipilih.forEach((k) => { totalPcs += k.n; masukKeranjang(k.p, k.n); if (stokTersisa(k.p.kode) < 0) melebihi++; });
     S.kandidatScan = [];
     tutupModal();
-    Scanner.tutup();
+    // Kamera tetap terbuka: lanjut memindai produk berikutnya.
+    // Pengguna menutup sendiri lewat tombol “Tutup” bila sudah selesai.
     renderKeranjang();
     if (App.suara) App.suara.mainkan(melebihi ? 'stok' : 'ok');
-    toast(totalPcs + ' pcs (' + dipilih.length + ' judul) masuk keranjang — atur diskon bila perlu' + (melebihi ? ' (ada yang melebihi stok)' : ''), melebihi ? 'error' : 'ok');
-    const box = $('pmKeranjang');
-    if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast(totalPcs + ' pcs (' + dipilih.length + ' judul) masuk keranjang — scan produk berikutnya atau tekan Tutup' + (melebihi ? ' (ada yang melebihi stok)' : ''), melebihi ? 'error' : 'ok');
   };
 
   window.bukaScanPameran = async function () {

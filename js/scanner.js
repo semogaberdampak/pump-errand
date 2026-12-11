@@ -28,6 +28,8 @@
   let onTutup = null;
   let kodeTerakhir = '';
   let waktuTerakhir = 0;
+  let qr = null;          // instance Html5Qrcode (mulai saat overlay dibuka)
+  let tertahan = false;   // kamera dijeda sementara saat produk ditemukan
 
   const $ = (id) => document.getElementById(id);
 
@@ -63,11 +65,27 @@
     if (sumber === 'kamera') { try { navigator.vibrate && navigator.vibrate(60); } catch (e) { /* abaikan */ } }
     try {
       const tahan = await onKode(teks, sumber);
-      if (!tahan) sibuk = false;
+      if (tahan) jedakan();   // produk ditemukan → kamera berhenti sementara
+      else sibuk = false;
     } catch (err) {
       sibuk = false;
       if (global.toast) global.toast((err && err.message) || 'Gagal memproses kode', 'error');
     }
+  }
+
+  // Jeda kamera tanpa mematikannya: video berhenti sementara agar tidak
+  // memindai produk lain saat pengguna mengisi hasil temuan.
+  function jedakan() {
+    if (!qr || tertahan) return;
+    tertahan = true;
+    try { qr.pause(true); } catch (e) { /* belum berjalan */ }
+  }
+
+  // Lanjutkan pemindaian setelah hasil temuan selesai diisi/ditutup.
+  function lanjutkan() {
+    if (!qr || !tertahan) return;
+    tertahan = false;
+    try { qr.resume(); } catch (e) { /* sudah berhenti */ }
   }
 
   async function buka(opsi) {
@@ -77,6 +95,7 @@
     sibuk = false;
     kodeTerakhir = '';
     waktuTerakhir = 0;
+    tertahan = false;
     aktif = true;
     $('scanJudul').textContent = opsi.judul || 'Scan produk';
     $('scanPetunjuk').textContent = opsi.petunjuk || '';
@@ -96,6 +115,12 @@
     }
     pesan('');
     try {
+      // Bersihkan instance lama bila overlay dibuka ulang sebelum sempat ditutup
+      if (qr) {
+        const lama = qr; qr = null;
+        try { await lama.stop(); } catch (e) { /* belum berjalan */ }
+        try { lama.clear(); } catch (e) { /* abaikan */ }
+      }
       const fmt = global.Html5QrcodeSupportedFormats;
       const cfg = { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
       if (fmt) {
@@ -122,6 +147,7 @@
   async function tutup() {
     aktif = false;
     sibuk = false;
+    tertahan = false;
     onKode = null;
     const cb = onTutup;
     onTutup = null;
@@ -137,7 +163,11 @@
     }
   }
 
-  function lanjut() { if (aktif) sibuk = false; }
+  function lanjut() {
+    if (!aktif) return;
+    sibuk = false;
+    lanjutkan();   // modal hasil temuan ditutup → kamera lanjut memindai
+  }
 
   function kirimManual() {
     const inp = $('scanManual');

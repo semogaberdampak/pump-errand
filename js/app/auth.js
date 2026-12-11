@@ -144,7 +144,7 @@
     // Restore event aktif
     const id = Store.getActiveId();
     if (id && Store.getEvents().some((e) => e.id === id)) {
-      evtId = id;
+      S.evtId = id;
       const ev = Store.getActiveEvent();
       $('homeEventInfo').textContent = ev.nama + ' · ' + ev.tanggal;
     }

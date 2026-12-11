@@ -204,6 +204,57 @@ test('scan sukses memicu nada + getar, kode asing memicu nada gagal', async () =
   assert.ok(nada.length > sebelum, 'nada gagal diputar untuk kode tak dikenal');
 });
 
+test('muat ulang: pameran aktif & daftar pulih tanpa galat', async () => {
+  const w = await boot();
+  const { Store, App } = w;
+
+  w.buatEventBaru();
+  w.document.getElementById('evNama').value = 'Pameran Pulih';
+  w.document.getElementById('evTanggal').value = Store.tglWIB();
+  w.simpanEventBaru();
+  const id = Store.getActiveEvent().id;
+
+  // Simulasikan refresh: state di memori kosong, lalu pulihSesi() dijalankan lagi.
+  App.state.evtId = null;
+  w.document.getElementById('homeEventList').innerHTML = '';
+  assert.doesNotThrow(() => w.App.pulihSesi(), 'pulihSesi tidak boleh melempar galat');
+  assert.strictEqual(App.state.evtId, id, 'pameran aktif dipulihkan');
+  assert.ok(w.document.getElementById('homeEventList').innerHTML.includes('Pameran Pulih'),
+    'daftar pameran tetap terender setelah refresh');
+});
+
+test('kamera scanner: mulai, jeda saat produk ditemukan, lanjut setelah modal', async () => {
+  const w = await boot();
+  const jejak = [];
+
+  class QrTiruan {
+    constructor(id) { this.id = id; QrTiruan.terakhir = this; jejak.push('baru'); }
+    start(cam, opsi, cb) { this.cb = cb; jejak.push('mulai'); return Promise.resolve(); }
+    stop() { jejak.push('berhenti'); return Promise.resolve(); }
+    clear() { jejak.push('bersih'); }
+    pause(v) { jejak.push(v ? 'jeda-video' : 'jeda'); }
+    resume() { jejak.push('lanjut'); }
+  }
+  w.Html5Qrcode = QrTiruan;
+
+  let ditemukan = 0;
+  await w.Scanner.buka({ onKode: () => { ditemukan += 1; return true; } });
+  assert.ok(jejak.includes('mulai'), 'kamera mulai tanpa ReferenceError');
+
+  // Kamera membaca satu kode → onKode menahan → kamera dijeda sementara.
+  QrTiruan.terakhir.cb('KODE-1');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(ditemukan, 1, 'kode diteruskan ke pemanggil');
+  assert.ok(jejak.includes('jeda-video'), 'kamera dijeda saat produk ditemukan');
+
+  // Modal hasil temuan ditutup → kamera lanjut memindai.
+  w.tutupModal();
+  assert.ok(jejak.includes('lanjut'), 'kamera lanjut setelah produk diinput');
+
+  await w.Scanner.tutup();
+  assert.ok(jejak.includes('berhenti'), 'kamera berhenti saat scanner ditutup');
+});
+
 test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', async () => {
   const w = await boot();
   assert.ok(w.App.suara, 'App.suara tersedia');
