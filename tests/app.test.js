@@ -297,6 +297,10 @@ test('master offline: scan tetap jalan memakai cache produk tersimpan', async ()
   const w = await boot();
   const { Store } = w;
 
+  // Sesi berlaku; fetch di jsdom selalu gagal → galat jaringan.
+  w.DB.setSession({ access: 'token-uji', refresh: 'refresh-uji', exp: Date.now() + 3600e3 });
+  await new Promise((r) => setTimeout(r, 20)); // biarkan sinkron awal selesai
+
   w.buatEventBaru();
   w.document.getElementById('evNama').value = 'Pameran Offline';
   w.document.getElementById('evTanggal').value = Store.tglWIB();
@@ -305,8 +309,6 @@ test('master offline: scan tetap jalan memakai cache produk tersimpan', async ()
   // Cache master hasil pencarian online sebelumnya (kode tersimpan uppercase).
   Store.setProducts([{ kode: 'BK-001', isbn: '9780306406157', nama: 'Buku Offline', harga: 70000 }]);
 
-  // Sesi masih berlaku, tetapi fetch di jsdom selalu gagal → galat jaringan.
-  w.DB.setSession({ access: 'token-uji', refresh: 'refresh-uji', exp: Date.now() + 3600e3 });
   const inp = w.document.getElementById('pspCariMaster');
   inp.value = '978-0-306-40615-7';
   await w.cariMasterManual();
@@ -315,6 +317,20 @@ test('master offline: scan tetap jalan memakai cache produk tersimpan', async ()
   assert.strictEqual(w.document.getElementById('modalJudul').textContent, 'Produk Pameran',
     'produk dari cache langsung dibuka, bukan modal galat');
   assert.match(w.document.getElementById('modalIsi').innerHTML, /Buku Offline/);
+
+  // Kode persis harus menang atas produk lain yang ISBN-nya sama.
+  w.tutupModal();
+  Store.setProducts([
+    { kode: '1023001010', isbn: '1023001012', nama: 'Produk ISBN', harga: 1000 },
+    { kode: '1023001012', isbn: '', nama: 'Produk Kode', harga: 2000 },
+  ]);
+  inp.value = '1023001012';
+  await w.cariMasterManual();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(w.document.getElementById('ppKode'), 'modal Produk Pameran terbuka: '
+    + w.document.getElementById('modalJudul').textContent + ' | ' + w.document.getElementById('modalIsi').innerHTML);
+  assert.strictEqual(w.document.getElementById('ppKode').value, '1023001012');
+  assert.strictEqual(w.document.getElementById('ppNama').value, 'Produk Kode');
 });
 
 test('modul audio tetap aman tanpa Web Audio (fungsi tidak melempar galat)', async () => {

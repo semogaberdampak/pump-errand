@@ -267,8 +267,19 @@
   function cariMasterLokal(teks, hanyaPersis) {
     const list = Store.getProducts() || [];
     const dicari = varianKode(teks);
-    const sama = (v) => varianKode(v).some((x) => dicari.indexOf(x) >= 0);
-    const exact = list.find((m) => sama(m.kode) || (m.isbn && sama(m.isbn)));
+    const n = Store.normKode(teks);
+    // Urutan sama dengan server: kode persis → ISBN persis → bentuk setara.
+    const skor = (m) => {
+      const kode = Store.normKode(m.kode);
+      const isbn = Store.normKode(m.isbn || '');
+      if (kode === n) return 0;
+      if (isbn === n) return 1;
+      if (varianKode(m.kode).some((x) => dicari.indexOf(x) >= 0)) return 2;
+      if (isbn && varianKode(m.isbn).some((x) => dicari.indexOf(x) >= 0)) return 3;
+      return 9;
+    };
+    let exact = null, terbaik = 9;
+    list.forEach((m) => { const s = skor(m); if (s < terbaik) { terbaik = s; exact = m; } });
     if (exact) {
       return { exact: { kode: exact.kode, isbn: exact.isbn || '', nama: exact.nama, harga: exact.harga }, hasil: [], total: 1 };
     }
@@ -331,7 +342,7 @@
     showModalBox('Pilih produk', catatanOffline + lebih + '<div>' + list.map((m) => `
       <div class="result-item" data-kode="${esc(m.kode)}" onclick="pilihDariMaster(this.dataset.kode)">
         <span class="result-nama">${esc(m.nama)}</span>
-        <span class="result-sub"><span>${esc(m.kode)}</span><span>${rupiah(m.harga)}</span></span>
+        <span class="result-sub"><span>${esc(m.kode)}</span>${m.isbn && Store.normKode(m.isbn) !== Store.normKode(m.kode) ? `<span>ISBN ${esc(m.isbn)}</span>` : ''}<span>${rupiah(m.harga)}</span></span>
       </div>`).join('') + '</div>',
       '<button class="btn btn-secondary btn-block" onclick="tutupModal()">Batal</button>');
   }
@@ -349,6 +360,8 @@
     showModalBox('Produk Pameran', `
       <div class="form-group"><label class="form-label" for="ppKode">Kode produk</label>
         <input type="text" id="ppKode" class="inp-readonly" value="${esc(m.kode)}" readonly tabindex="-1"></div>
+      ${m.isbn ? `<div class="form-group"><label class="form-label" for="ppIsbn">ISBN</label>
+        <input type="text" id="ppIsbn" class="inp-readonly" value="${esc(m.isbn)}" readonly tabindex="-1"></div>` : ''}
       <div class="form-group"><label class="form-label" for="ppNama">Nama produk</label>
         <input type="text" id="ppNama" class="inp-readonly" value="${esc(m.nama)}" readonly tabindex="-1"></div>
       <div class="pp-grid">

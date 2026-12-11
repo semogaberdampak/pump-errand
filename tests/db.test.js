@@ -225,6 +225,18 @@ test('cari master: persis via kode/ISBN-10/ISBN-13 dan pencarian judul', async (
   assert.match(await rpcError('cariMaster', { q: '   ' }, U_A), /kosong/);
 });
 
+test('cari master: kode persis menang atas ISBN produk lain', async () => {
+  // Produk B punya ISBN yang sama dengan kode produk A. Karena B lebih dulu
+  // (id kecil), pencarian lama yang hanya "order by id" bisa mengembalikan B.
+  await q(`insert into pameran.master_produk (kode, isbn, nama, harga) values
+    ('1023001010', '1023001012', 'Produk ISBN', 1000),
+    ('1023001012', '', 'Produk Kode', 2000)`);
+
+  const r = await rpc('cariMaster', { q: '1023001012', exact: true });
+  assert.equal(r.exact.kode, '1023001012', 'kecocokan kode persis harus didahulukan');
+  assert.equal(r.exact.nama, 'Produk Kode');
+});
+
 test('produk pameran: simpan, perbarui, isolasi cabang', async () => {
   const baru = await rpc('simpanProdukPameran',
     { event: 'Pameran Buku', tgl: '2026-11-14', kode: '9780306406157', harga: 70000, jumlah: 10 },

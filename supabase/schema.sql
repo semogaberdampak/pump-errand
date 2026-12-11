@@ -320,9 +320,20 @@ begin
   if length(q) > 100 then raise exception 'Kata kunci terlalu panjang'; end if;
 
   vs := pameran.f_varian(q);
+  -- Utamakan kecocokan langsung: kode persis, lalu ISBN persis, baru bentuk
+  -- setara (ISBN-10/13, nol depan). Tanpa urutan ini, produk lain yang ISBN-nya
+  -- kebetulan sama dengan kode yang diketik bisa menang hanya karena id lebih kecil.
   select * into m from pameran.master_produk
    where pameran.f_varian(kode) && vs or pameran.f_varian(isbn) && vs
-   order by id limit 1;
+   order by
+     case
+       when pameran.f_norm_kode(kode) = pameran.f_norm_kode(q) then 0
+       when pameran.f_norm_kode(isbn) = pameran.f_norm_kode(q) then 1
+       when pameran.f_varian(kode) && vs then 2
+       else 3
+     end,
+     id
+   limit 1;
 
   -- Belum ada di master lokal: selaraskan dulu dengan tabel produk POS.
   -- Bila tabel POS tidak ada / kolomnya tak dikenali, cukup dilewati.
@@ -334,7 +345,15 @@ begin
     end;
     select * into m from pameran.master_produk
      where pameran.f_varian(kode) && vs or pameran.f_varian(isbn) && vs
-     order by id limit 1;
+     order by
+       case
+         when pameran.f_norm_kode(kode) = pameran.f_norm_kode(q) then 0
+         when pameran.f_norm_kode(isbn) = pameran.f_norm_kode(q) then 1
+         when pameran.f_varian(kode) && vs then 2
+         else 3
+       end,
+       id
+     limit 1;
   end if;
 
   if found then
