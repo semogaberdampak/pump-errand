@@ -9,6 +9,10 @@
    dari false → true (satu tempat, di shim ZXing) karena barcode 1D
    Code 128 di label produk sering gagal terbaca tanpa mode itu.
    Bila vendor diperbarui, tambal lagi baris tersebut.
+   Autofokus: kamera HP kerap memulai stream dalam mode fokus tetap,
+   sehingga barcode hanya tajam pada satu jarak. Kode ini meminta
+   focusMode 'continuous' (best-effort) lalu mengawasi track dan
+   memintanya ulang bila perangkat mengembalikan mode fokus lain.
    Kamera hanya jalan di HTTPS atau localhost. Selalu ada kolom
    ketik manual sebagai cadangan.
 
@@ -37,6 +41,7 @@
   let tertahan = false;   // kamera dijeda sementara saat produk ditemukan
   let kandidat = '';      // teks yang sedang diverifikasi dari kamera
   let kandidatHit = 0;    // berapa frame berurutan membaca teks yang sama
+  let jamFokus = null;    // pengawas autofokus (dimatikan saat kamera ditutup)
 
   const $ = (id) => document.getElementById(id);
 
@@ -86,6 +91,53 @@
       sibuk = false;
       if (global.toast) global.toast((err && err.message) || 'Gagal memproses kode', 'error');
     }
+  }
+
+  // Autofokus kamera HP sering jatuh ke mode manual/tetap saat stream video
+  // dimulai, sehingga barcode hanya tajam pada satu jarak tertentu. Minta
+  // fokus kontinu ke track kamera, lalu awasi: bila perangkat mengembalikan
+  // mode fokus ke selain 'continuous', minta lagi berkala.
+  function trackKamera() {
+    try {
+      const video = document.querySelector('#scanReader video');
+      const aliran = video && video.srcObject;
+      return (aliran && aliran.getVideoTracks && aliran.getVideoTracks()[0]) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function paskanFokus(track) {
+    if (!track || !track.applyConstraints) return;
+    try {
+      const kemampuan = track.getCapabilities ? track.getCapabilities() : {};
+      const mode = (kemampuan && kemampuan.focusMode) || [];
+      if (mode.indexOf('continuous') >= 0) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      } else if (mode.indexOf('auto') >= 0) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'auto' }] });
+      }
+    } catch (e) {
+      /* perangkat tanpa kontrol fokus: biarkan kamera apa adanya */
+    }
+  }
+
+  // Paksa ulang fokus hanya bila perangkat benar-benar melaporkan mode fokus
+  // lain. Jangan memanggil applyConstraints terus-menerus tanpa perlu: setiap
+  // permintaan fokus membuat kamera hunting (gambar sempat blur).
+  function mulaiAwasiFokus() {
+    hentikanAwasiFokus();
+    jamFokus = setInterval(() => {
+      if (!jamFokus) return;
+      const track = trackKamera();
+      if (!track || !track.getSettings) return;
+      const kini = track.getSettings().focusMode;
+      if (kini && kini !== 'continuous' && kini !== 'auto') paskanFokus(track);
+    }, 2500);
+  }
+
+  function hentikanAwasiFokus() {
+    if (jamFokus) { clearInterval(jamFokus); jamFokus = null; }
   }
 
   // Jeda kamera tanpa mematikannya: video berhenti sementara agar tidak
@@ -166,10 +218,14 @@
           disableFlip: true,
           // Resolusi lebih tinggi: barcode 1D (garis tipis) butuh ketajaman
           // lebih dari QR; kamera default 640×480 sering membuat garis kabur.
+          // 1920×1080 memberi cukup piksel per garis walau barcode agak jauh.
           videoConstraints: {
             facingMode: 'environment',
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            // `advanced` bersifat best-effort: konstrain ini diabaikan bila
+            // perangkat tidak mendukung, bukan menggagalkan kamera.
+            advanced: [{ focusMode: 'continuous' }],
           },
           // Kotak lebar & pendek: bentuk barcode 1D (EAN/UPC pada buku).
           qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.92, 480)), height: Math.floor(Math.min(h * 0.45, 220)) }),
@@ -177,6 +233,8 @@
         (teks) => { terima(teks, 'kamera'); },
         () => { /* frame tanpa kode: abaikan */ }
       );
+      await paskanFokus(trackKamera());
+      mulaiAwasiFokus();
     } catch (err) {
       qr = null;
       pesan('Kamera tidak bisa dibuka (' + ((err && err.message) || err) + '). Gunakan kolom ketik di bawah.');
@@ -185,6 +243,7 @@
 
   async function tutup() {
     aktif = false;
+    hentikanAwasiFokus();
     sibuk = false;
     tertahan = false;
     onKode = null;
@@ -206,6 +265,8 @@
     if (!aktif) return;
     sibuk = false;
     lanjutkan();   // modal hasil temuan ditutup → kamera lanjut memindai
+    // Sebagian kamera membekukan fokus saat pause/resume — minta fokus lagi.
+    paskanFokus(trackKamera());
   }
 
   function kirimManual() {

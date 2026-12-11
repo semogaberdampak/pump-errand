@@ -283,6 +283,18 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
     EAN_13: 9, EAN_8: 10, UPC_A: 14, UPC_E: 15, UPC_EAN_EXTENSION: 16,
   };
 
+  // Simulasikan track kamera: video ditaruh sebelum scanner dibuka agar
+  // paskanFokus() menemukannya setelah qr.start() selesai.
+  const track = {
+    dipanggil: null,
+    getCapabilities: () => ({ focusMode: ['continuous', 'single-shot'] }),
+    getSettings: () => ({ focusMode: 'continuous' }),
+    applyConstraints: (c) => { track.dipanggil = c; return Promise.resolve(); },
+  };
+  const video = w.document.createElement('video');
+  Object.defineProperty(video, 'srcObject', { value: { getVideoTracks: () => [track] }, writable: true });
+  w.document.getElementById('scanReader').appendChild(video);
+
   await w.Scanner.buka({ onKode: () => false });
   const fmt = w.Html5QrcodeSupportedFormats;
   for (const nama of ['QR_CODE', 'EAN_13', 'EAN_8', 'UPC_A', 'CODE_128', 'CODE_39']) {
@@ -296,10 +308,16 @@ test('scanner: format 1D aktif dan kamera minta resolusi tinggi', async () => {
   assert.strictEqual(cfg.experimentalFeatures.useBarCodeDetectorIfSupported, true,
     'detector bawaan browser tetap dipakai bersama ZXing');
   assert.strictEqual(pindai.disableFlip, true, 'frame cermin tidak dipindai');
-  assert.strictEqual(pindai.videoConstraints.width.ideal, 1280, 'kamera minta resolusi lebih tinggi untuk 1D');
+  assert.strictEqual(pindai.videoConstraints.width.ideal, 1920, 'kamera minta resolusi tinggi untuk 1D');
   assert.strictEqual(pindai.videoConstraints.facingMode, 'environment');
+  assert.strictEqual(pindai.videoConstraints.advanced[0].focusMode, 'continuous',
+    'autofokus kontinu diminta lewat advanced (best-effort)');
   const kotak = pindai.qrbox(360, 640);
   assert.ok(kotak.width > kotak.height, 'kotak pindai melebar untuk barcode 1D');
+  // Fokus kontinu juga diminta langsung ke track kamera, karena banyak
+  // perangkat mengabaikan advanced pada getUserMedia.
+  assert.strictEqual(track.dipanggil && track.dipanggil.advanced[0].focusMode, 'continuous',
+    'track kamera diminta fokus kontinu');
 
   await w.Scanner.tutup();
 });
