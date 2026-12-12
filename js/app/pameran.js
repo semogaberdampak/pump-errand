@@ -602,7 +602,7 @@
   /* ---- Riwayat, detail, batal, koreksi ---- */
   function bolehUbahTrx(t) {
     if (!S.user) return false;
-    return S.user.role === 'ADMIN' || !t.kasirEmail || String(t.kasirEmail).toLowerCase() === String(S.user.email).toLowerCase();
+    return App.isAdmin() || !t.kasirEmail || String(t.kasirEmail).toLowerCase() === String(S.user.email).toLowerCase();
   }
 
   function chipSinkron(t) {

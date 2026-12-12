@@ -74,10 +74,7 @@
   };
   const SCREENS = ['login', 'home', 'persiapan', 'pameran', 'penginputan', 'admin'];
   window.goScreen = function (nama) {
-    if (nama === 'admin') {
-      const s = DB.getSession();
-      if (!s || !s.user || s.user.role !== 'ADMIN') { toast('Khusus Admin', 'error'); return; }
-    }
+    if (nama === 'admin' && !isAdmin()) { toast('Khusus Admin', 'error'); return; }
     if (window.Scanner && Scanner.sedangBuka()) Scanner.tutup();
     SCREENS.forEach((sc) => {
       const el = $('scr-' + sc);
@@ -154,6 +151,7 @@
     state: S,
     Sync,
     SCREENS,
+    K_AKTIF, K_LAYAR, K_PESAN, BATAS_IDLE_MS, PERINGATAN_MS,
     $, esc, rupiah, toast: window.toast,
     showModalBox, tutupModal,
     goScreen, toggleTheme, terapkanTheme,

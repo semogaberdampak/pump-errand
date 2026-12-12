@@ -6,7 +6,10 @@
   'use strict';
   const S = App.state;
   // renderHome sengaja dipanggil lewat App: modul home dimuat setelah modul ini.
-  const { $, toast, showModalBox, goScreen, SCREENS } = App;
+  const {
+    $, toast, showModalBox, tutupModal, goScreen, SCREENS,
+    K_AKTIF, K_LAYAR, K_PESAN, BATAS_IDLE_MS, PERINGATAN_MS,
+  } = App;
   const { Store, DB, Sync } = window;
 
   /* ================= AUTH / RBAC (via Supabase) ================= */
