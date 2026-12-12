@@ -4,7 +4,7 @@
   "private": true,
   "description": "Aplikasi pencatatan pameran (frontend statis + backend Supabase)",
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test tests/*.test.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",
