@@ -545,3 +545,43 @@ test('aksi tidak dikenal ditolak', async () => {
   assert.match(await rpcError('login', { email: 'x', pass: 'y' }), /Aksi tidak dikenal/,
     'login tidak lagi dilayani RPC (dipakai Supabase Auth)');
 });
+
+test('pameran buatan SUPERADMIN tanpa cabang muncul di perangkat ber-cabang', async () => {
+  const U_SB = '77777777-7777-4777-8777-777777777777';
+  await q(`insert into public.roles values (9, 'Superadmin', 'Pemilik semua cabang') on conflict (id) do nothing`);
+  await q(`insert into auth.users values ($1, 'super@pos.id') on conflict (id) do nothing`, [U_SB]);
+  await q(`insert into public.profiles values ($1, 'Super Admin', 9, null, true) on conflict (id) do nothing`, [U_SB]);
+
+  // SUPERADMIN tanpa cabang membuat agenda.
+  const g = await rpc('gabungEvent', { event: 'Pameran Global', tgl: '2026-12-10', tglSelesai: '2026-12-11' }, U_SB);
+  assert.equal(g.tglMulai, '2026-12-10');
+
+  // Perangkat kasir di Cabang A harus melihat agenda itu.
+  const daftar = await rpc('daftarEvent', {}, U_A);
+  const ev = daftar.find((e) => e.nama === 'Pameran Global');
+  assert.ok(ev, 'agenda buatan superadmin muncul di cabang');
+  assert.equal(ev.tglMulai, '2026-12-10');
+  assert.equal(ev.tglSelesai, '2026-12-11');
+
+  // Bila cabang punya agenda sendiri dengan judul sama, hanya versi cabang
+  // yang tampil (agenda tidak dobel).
+  await rpc('gabungEvent', { event: 'Pameran Global', tgl: '2026-12-10', tglSelesai: '2026-12-11' }, U_A);
+  const lagi = (await rpc('daftarEvent', {}, U_A)).filter((e) => e.nama === 'Pameran Global');
+  assert.deepEqual(lagi.map((e) => e.cabang), ['Cabang A'], 'agenda cabang menang atas agenda global');
+});
+
+test('tombstone hanya menyembunyikan agenda pada cabang yang menghapusnya', async () => {
+  // Admin Pusat membuat lalu menghapus agenda.
+  await rpc('gabungEvent', { event: 'Pameran Tombstone', tgl: '2026-12-05' }, U_ADMIN);
+  await rpc('hapusEvent', { event: 'Pameran Tombstone' }, U_ADMIN);
+
+  // Cabang B membuat agenda berjudul sama → tetap muncul di Cabang B.
+  await rpc('gabungEvent', { event: 'Pameran Tombstone', tgl: '2026-12-05' }, U_B);
+  const b = (await rpc('daftarEvent', {}, U_B)).filter((e) => e.nama === 'Pameran Tombstone');
+  assert.equal(b.length, 1, 'agenda cabang lain tidak ikut tersembunyi');
+  assert.equal(b[0].cabang, 'Cabang B');
+
+  // Agenda yang dihapus tetap hilang di cabang asalnya.
+  const a = (await rpc('daftarEvent', {}, U_ADMIN)).filter((e) => e.nama === 'Pameran Tombstone');
+  assert.equal(a.length, 0, 'agenda terhapus tetap hilang di cabang asal');
+});

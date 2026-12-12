@@ -137,6 +137,11 @@
   const K_EVENT_HAPUS = 'pameran.eventDihapus';
   const kunciAgenda = (nama) => String(nama == null ? '' : nama).trim().toLowerCase().replace(/\s+/g, ' ');
   const daftarEventDihapus = () => Store.baca(K_EVENT_HAPUS, []);
+  // Agenda SUPERADMIN tanpa cabang tersimpan di server sebagai 'Semua cabang'.
+  // Di perangkat, cabang itu dianggap belum ditentukan: server yang memilihkan
+  // cabang sesi, sehingga admin cabang tidak menulis data ke agenda global.
+  const CABANG_GLOBAL = 'Semua cabang';
+  const cabangEvent = (c) => (c && c !== CABANG_GLOBAL ? String(c) : undefined);
 
   let sinkronEventJalan = false;
   async function sinkronDaftarEvent(diam) {
@@ -205,14 +210,14 @@
             id: Store.uid(), nama: s.nama || k, tanggal: label,
             tglMulai: mulai, tglSelesai: selesai, catatan: '',
             dibuat: s.dibuat || new Date().toISOString(), selesai: null, dariServer: true,
-            cabang: s.cabang || undefined,
+            cabang: cabangEvent(s.cabang),
           });
           berubah = true;
-        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label || (s.cabang && ada.cabang !== s.cabang)) {
+        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label || (ada.cabang || undefined) !== cabangEvent(s.cabang)) {
           ada.tglMulai = mulai;
           ada.tglSelesai = selesai;
           ada.tanggal = label;
-          if (s.cabang) ada.cabang = s.cabang;
+          ada.cabang = cabangEvent(s.cabang);
           berubah = true;
         }
       });

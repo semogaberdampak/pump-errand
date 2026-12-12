@@ -489,3 +489,21 @@ test('diskon FIX: checklist aktif → semua item + transaksi berikutnya otomatis
   assert.strictEqual(w.document.getElementById('pmTotRp').textContent, 'Rp 10.000');
   assert.strictEqual(Store.getDiskonFix(ev.id).aktif, false);
 });
+
+test('agenda global (superadmin) tampil tanpa menyimpan cabang "Semua cabang"', async () => {
+  const w = await boot();
+  const { Store, App } = w;
+  w.DB.setSession({
+    access: 'token-uji', refresh: 'refresh-uji', exp: Date.now() + 3600e3,
+    user: { email: 'kasir@pos.id', nama: 'Kasir', cabang: 'Cabang A', role: 'USER' },
+  });
+  w.DB.daftarEvent = async () => ([
+    { nama: 'Pameran Global', cabang: 'Semua cabang', tglMulai: '2026-12-10', tglSelesai: '2026-12-11', dibuat: '2026-12-01T00:00:00Z' },
+  ]);
+
+  assert.strictEqual(await App.sinkronDaftarEvent(true), true);
+  const ev = Store.getEvents().find((e) => e.nama === 'Pameran Global');
+  assert.ok(ev, 'agenda global masuk ke daftar perangkat cabang');
+  assert.strictEqual(ev.cabang, undefined, 'cabang global tidak disimpan sebagai cabang perangkat');
+  assert.ok(w.document.getElementById('homeEventList').innerHTML.includes('Pameran Global'));
+});

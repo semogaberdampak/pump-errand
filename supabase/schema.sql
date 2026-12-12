@@ -299,6 +299,11 @@ end $$;
 
 -- Daftar agenda pada cabang sesi. Dipakai perangkat lain agar pameran yang
 -- dibuat satu perangkat muncul juga di beranda perangkat lainnya.
+-- Agenda buatan SUPERADMIN tanpa cabang tersimpan sebagai 'Semua cabang';
+-- agenda itu ikut ditampilkan di semua cabang, tetapi agenda khusus cabang
+-- menang bila judulnya sama. Tombstone hanya menyembunyikan agenda pada
+-- cabang yang sama (dulu perbandingan cabang salah sasaran sehingga satu
+-- penghapusan menyembunyikan agenda cabang lain).
 create or replace function pameran.f_daftar_event(p_cabang text)
 returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
@@ -307,11 +312,16 @@ declare
   hasil jsonb;
 begin
   select coalesce(jsonb_agg(jsonb_build_object(
-           'cabang', cabang, 'nama', nama, 'tglMulai', tgl_mulai, 'tglSelesai', tgl_selesai, 'dibuat', dibuat)
-           order by cabang, tgl_mulai desc, nama), '[]'::jsonb)
+           'cabang', e.cabang, 'nama', e.nama, 'tglMulai', e.tgl_mulai, 'tglSelesai', e.tgl_selesai, 'dibuat', e.dibuat)
+           order by e.cabang, e.tgl_mulai desc, e.nama), '[]'::jsonb)
     into hasil
-    from pameran.event
-   where cabang = v_cabang and not exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(nama) and d.cabang = cabang);
+    from pameran.event e
+   where (e.cabang = v_cabang
+          or (e.cabang = 'Semua cabang'
+              and not exists (select 1 from pameran.event g
+                               where g.event_norm = e.event_norm and g.cabang = v_cabang)))
+     and not exists (select 1 from pameran.event_dihapus d
+                      where d.event_norm = e.event_norm and d.cabang = e.cabang);
   return hasil;
 end $$;
 
@@ -321,11 +331,12 @@ declare
   hasil jsonb;
 begin
   select coalesce(jsonb_agg(jsonb_build_object(
-           'cabang', cabang, 'nama', nama, 'tglMulai', tgl_mulai, 'tglSelesai', tgl_selesai, 'dibuat', dibuat)
-           order by cabang, tgl_mulai desc, nama), '[]'::jsonb)
+           'cabang', e.cabang, 'nama', e.nama, 'tglMulai', e.tgl_mulai, 'tglSelesai', e.tgl_selesai, 'dibuat', e.dibuat)
+           order by e.cabang, e.tgl_mulai desc, e.nama), '[]'::jsonb)
     into hasil
-    from pameran.event
-   where not exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(nama) and d.cabang = cabang);
+    from pameran.event e
+   where not exists (select 1 from pameran.event_dihapus d
+                      where d.event_norm = e.event_norm and d.cabang = e.cabang);
   return hasil;
 end $$
 ;
