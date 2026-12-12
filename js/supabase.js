@@ -246,6 +246,8 @@
   const daftarEvent = () => call('daftarEvent');        // → [{nama, tglMulai, tglSelesai, dibuat}]
   const daftarEventDihapus = () => call('daftarEventDihapus');
   const hapusEvent = (p) => call('hapusEvent', p);
+  const pulihkanEvent = (p) => call('pulihkanEvent', p);   // {event, cabang} — superadmin
+  const versiSkema = () => call('versiSkema');             // → {versi}
 
 
   /* Persiapan & Pameran: master_produk → produk_pameran */
@@ -263,6 +265,7 @@
     login, logout,
     listUsers, runTest,
     cariMaster, gabungEvent, daftarEvent, daftarEventDihapus, hapusEvent,
+    pulihkanEvent, versiSkema,
     getProdukPameran, simpanProdukPameran, hapusProdukPameran,
     getTransaksiPameran, simpanTransaksiPameran, batalkanTransaksiPameran,
     hapusEvent, daftarEventDihapus,

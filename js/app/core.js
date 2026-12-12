@@ -131,6 +131,12 @@
 
   function produkEvent() { return S.evtId ? Store.getProdukPameran(S.evtId) : []; }
 
+  // Pameran milik cabang lain hanya boleh dilihat (tanpa ubah, hapus, atau transaksi).
+  function eventHanyaBaca() {
+    const ev = S.evtId ? Store.getActiveEvent() : null;
+    return !!(ev && ev.hanyaBaca);
+  }
+
   // Transaksi hanya boleh dicatat pada periode pameran yang disetel pengguna
   // sejak awal. Acuan tanggal = WIB, sama dengan validasi di server.
   function dalamPeriodeEvent(ev) {
@@ -155,6 +161,6 @@
     $, esc, rupiah, toast: window.toast,
     showModalBox, tutupModal,
     goScreen, toggleTheme, terapkanTheme,
-    butuhEvent, produkEvent, dalamPeriodeEvent, kodePendek, updateBadgeNav, isAdmin, isSuperAdmin,
+    butuhEvent, produkEvent, eventHanyaBaca, dalamPeriodeEvent, kodePendek, updateBadgeNav, isAdmin, isSuperAdmin,
   });
 })(window.App = window.App || {});

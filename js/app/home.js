@@ -16,15 +16,20 @@
       box.innerHTML = '<div class="empty-state">Belum ada pameran.<br>Buat pameran baru untuk mulai mencatat.</div>';
       return;
     }
+    const saya = cabangSaya();
     box.innerHTML = list
       .slice()
       .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''))
       .map((e) => {
         const aktif = e.id === Store.getActiveId();
         const nTrans = Store.getTransaksi(e.id).filter((t) => !t.deleted).length;
+        // Pameran cabang lain hanya boleh dilihat: tanpa tombol ubah/hapus.
+        const baca = !!e.hanyaBaca;
         const chip = e.selesai
           ? '<span class="chip chip-ok">Selesai</span>'
           : aktif ? '<span class="chip chip-teal">Aktif</span>' : '';
+        const chipCabang = baca && e.cabang && e.cabang !== saya
+          ? `<span class="chip">${esc(e.cabang)}</span>` : '';
         return `
         <div class="data-item ${aktif ? 'head' : ''}">
           <div class="data-top">
@@ -32,13 +37,13 @@
             <span class="data-time">${esc(e.tanggal)}</span>
           </div>
           <div class="data-meta">
-            ${chip}<span>${nTrans} transaksi</span>
+            ${chipCabang}${chip}<span>${nTrans} transaksi</span>
             ${e.catatan ? '<span>· ' + esc(e.catatan) + '</span>' : ''}
           </div>
           <div class="btn-row" style="margin-top:8px">
-            <button class="btn btn-pill btn-sm ${aktif ? 'btn-secondary' : 'btn-primary'}" onclick="bukaEvent('${e.id}')">${aktif ? 'Lanjut' : 'Buka'}</button>
-            <button class="btn btn-pill btn-sm btn-ghost" onclick="selesaiEvent('${e.id}')">${e.selesai ? 'Buka lagi' : 'Selesai'}</button>
-            ${App.isAdmin() ? `<button class="btn btn-pill btn-sm btn-danger" onclick="hapusEvent('${e.id}')" aria-label="Hapus pameran">
+            <button class="btn btn-pill btn-sm ${aktif ? 'btn-secondary' : 'btn-primary'}" onclick="bukaEvent('${e.id}')">${baca ? 'Lihat' : (aktif ? 'Lanjut' : 'Buka')}</button>
+            ${baca ? '' : `<button class="btn btn-pill btn-sm btn-ghost" onclick="selesaiEvent('${e.id}')">${e.selesai ? 'Buka lagi' : 'Selesai'}</button>`}
+            ${App.isAdmin() && !baca ? `<button class="btn btn-pill btn-sm btn-danger" onclick="hapusEvent('${e.id}')" aria-label="Hapus pameran">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
               Hapus
             </button>` : ''}
@@ -91,8 +96,10 @@
      periode tanggal) yang sama — bukan agenda terpisah. */
   async function gabungEventServer(ev, diam) {
     if (!ev || !window.DB || !DB.gabungEvent) return ev;
+    // Pameran cabang lain hanya dibaca: jangan pernah didaftarkan ke cabang ini.
+    if (ev.hanyaBaca) return ev;
     try {
-      const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai, cabang: ev.cabang || undefined });
+      const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
       if (!r || !r.tglMulai) return ev;
       // Agenda baru / periode melebar → beri tahu perangkat lain di cabang ini.
       if (window.Realtime && (!r.sudahAda || r.diperluas)) Realtime.kirim('agenda', { event: ev.nama });
@@ -142,38 +149,64 @@
   // cabang sesi, sehingga admin cabang tidak menulis data ke agenda global.
   const CABANG_GLOBAL = 'Semua cabang';
   const cabangEvent = (c) => (c && c !== CABANG_GLOBAL ? String(c) : undefined);
+  // Cabang akun yang sedang login (dari sesi Supabase).
+  const cabangSaya = () => {
+    const s = (window.DB && DB.getSession && DB.getSession()) || {};
+    return (s.user && s.user.cabang) || '';
+  };
+  const sayaSuper = () => {
+    const s = (window.DB && DB.getSession && DB.getSession()) || {};
+    return !!(s.user && s.user.superadmin);
+  };
+  // Kunci unik satu pameran: cabang + judul. Judul sama di cabang berbeda =
+  // dua pameran berbeda, jadi keduanya tampil (dengan label cabang).
+  const evKunci = (cabang, nama) => (cabang || '') + '::' + kunciAgenda(nama);
+  const milikSaya = (ev) => !ev.dariServer;
 
   let sinkronEventJalan = false;
   async function sinkronDaftarEvent(diam) {
     if (sinkronEventJalan || !window.DB || !DB.daftarEvent || !DB.getSession()) return false;
     sinkronEventJalan = true;
     try {
+      const saya = cabangSaya();
       const server = await DB.daftarEvent();
       const daftar = Store.getEvents().slice();
       const dihapusLokal = new Set(daftarEventDihapus());
-      // Tarik tombstone mutlak dari server (best-effort; bila RPC belum ada di server lama, lewati)
+      // Tarik tombstone (best-effort; server lama belum punya RPC ini).
       let tombs = [];
       if (DB.daftarEventDihapus) {
         try { tombs = await DB.daftarEventDihapus(); } catch (e) { console.warn('Tarik tombstone server gagal:', e.message); }
       }
       const tombKeys = new Set();
       (Array.isArray(tombs) ? tombs : []).forEach((t) => {
-        if (t && t.nama) tombKeys.add((t.cabang || '') + '::' + kunciAgenda(t.nama));
+        if (t && t.nama) tombKeys.add(evKunci(cabangEvent(t.cabang), t.nama));
       });
+      /* Pameran dianggap terhapus bila:
+         • ada di daftar hapusan lokal, atau
+         • server mencatat hapusan judul itu di cabang yang sama, atau
+         • server mencatat hapusan agenda global untuk judul itu, atau
+         • pameran lokal belum punya cabang dan judulnya dihapus di cabang mana pun
+           (bentuk data lama sebelum ada cabang di perangkat). */
       const isTombstone = (ev) => {
         const kn = kunciAgenda(ev.nama);
-        if (dihapusLokal.has(kn) || tombKeys.has('::' + kn) || tombKeys.has((ev.cabang || '') + '::' + kn)) return true;
-        // cocokkan lintas format: ev tanpa cabang cocok dgn tombstone cabang apa pun ber-nama sama
-        for (const key of tombKeys) {
-          const parts = key.split('::');
-          if (parts[1] === kn && (!ev.cabang || !parts[0] || ev.cabang === parts[0])) return true;
+        const cb = ev.cabang || '';
+        if (dihapusLokal.has(kn) || dihapusLokal.has(evKunci(cb, kn))) return true;
+        if (tombKeys.has(evKunci(cb, kn))) return true;
+        if (tombKeys.has(evKunci(CABANG_GLOBAL, kn)) && (!cb || cb === CABANG_GLOBAL)) return true;
+        if (!ev.cabang) {
+          for (const key of tombKeys) if (key.split('::')[1] === kn) return true;
         }
         return false;
       };
-      const peta = new Map();      (server || []).forEach((s) => { if (s && s.nama) peta.set(kunciAgenda(s.nama), s); });
 
-      // 0. Purge event lokal yang sudah dihapus mutlak di server — JANGAN daftarkan ulang.
+      // Peta agenda server, dikunci per cabang + judul.
+      const peta = new Map();
+      (server || []).forEach((s) => {
+        if (s && s.nama) peta.set(evKunci(cabangEvent(s.cabang), s.nama), s);
+      });
+
       let berubah = false;
+      // 0. Buang agenda lokal yang sudah dihapus di server — JANGAN daftarkan ulang.
       for (let i = daftar.length - 1; i >= 0; i--) {
         if (isTombstone(daftar[i])) {
           const ev = daftar[i];
@@ -185,42 +218,62 @@
         }
       }
 
-      // 1. Agenda yang hanya ada di perangkat ini → daftarkan ke server agar
-      //    perangkat lain ikut melihatnya.
+      // 1. Agenda yang HANYA ada di perangkat ini dan milik cabang ini → daftarkan
+      //    ke server. Agenda yang ditarik dari server tidak pernah didaftarkan ulang,
+      //    jadi agenda cabang lain tidak bisa berubah menjadi agenda cabang ini.
       for (const ev of daftar) {
-        const k = kunciAgenda(ev.nama);
+        if (!milikSaya(ev)) continue;
+        const k = evKunci(ev.cabang, ev.nama);
         if (peta.has(k) || isTombstone(ev)) continue;
         try {
-          const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai, cabang: ev.cabang || undefined });
+          const r = await DB.gabungEvent({ event: ev.nama, tgl: ev.tglMulai, tglSelesai: ev.tglSelesai });
           if (r && r.tglMulai) peta.set(k, r);
         } catch (err) {
           console.warn('Daftarkan agenda ke server gagal:', err.message);
         }
       }
 
-      // 2. Agenda dari server → tambahkan (atau perbarui periodenya) di sini.
+      // 2. Agenda dari server → tambahkan (atau perbarui) di perangkat ini.
+      //    Agenda cabang lain tetap tampil, tetapi ditandai hanya baca.
       peta.forEach((s, k) => {
-        if (dihapusLokal.has(k)) return;
+        const cb = cabangEvent(s.cabang);
+        if (isTombstone({ nama: s.nama, cabang: cb })) return;
         const mulai = s.tglMulai;
         const selesai = s.tglSelesai || s.tglMulai;
         const label = labelRentang(mulai, selesai);
-        const ada = daftar.find((ev) => kunciAgenda(ev.nama) === k && (!ev.cabang || !s.cabang || ev.cabang === s.cabang));
+        // Agenda global (cb kosong) juga hanya baca bagi pengguna cabang.
+        const baca = cb !== saya && !sayaSuper();
+        const ada = daftar.find((ev) => evKunci(ev.cabang, ev.nama) === k);
         if (!ada) {
           daftar.push({
             id: Store.uid(), nama: s.nama || k, tanggal: label,
             tglMulai: mulai, tglSelesai: selesai, catatan: '',
             dibuat: s.dibuat || new Date().toISOString(), selesai: null, dariServer: true,
-            cabang: cabangEvent(s.cabang),
+            cabang: cb, hanyaBaca: baca,
           });
           berubah = true;
-        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label || (ada.cabang || undefined) !== cabangEvent(s.cabang)) {
+        } else if (ada.tglMulai !== mulai || ada.tglSelesai !== selesai || ada.tanggal !== label
+                   || (ada.cabang || undefined) !== cb || !!ada.hanyaBaca !== baca) {
           ada.tglMulai = mulai;
           ada.tglSelesai = selesai;
           ada.tanggal = label;
-          ada.cabang = cabangEvent(s.cabang);
+          ada.cabang = cb;
+          ada.hanyaBaca = baca;
           berubah = true;
         }
       });
+
+      // 3. Agenda cabang lain yang sudah tidak ada di server → buang dari perangkat.
+      for (let i = daftar.length - 1; i >= 0; i--) {
+        const ev = daftar[i];
+        if (ev.dariServer && !peta.has(evKunci(ev.cabang, ev.nama))) {
+          Store.hapusEvent(ev.id);
+          try { Sync.buangEvent(ev.id); } catch (e) { console.warn(e); }
+          if (S.evtId === ev.id) { S.evtId = null; }
+          daftar.splice(i, 1);
+          berubah = true;
+        }
+      }
 
       if (berubah) {
         Store.setEvents(daftar);
@@ -246,8 +299,10 @@
     $('homeEventInfo').textContent = ev ? ev.nama + ' · ' + ev.tanggal : '';
     renderHome();
     goScreen('persiapan');
-    if (ev) gabungEventServer(ev);   // best-effort: samakan periode dengan perangkat lain
+    if (ev && !ev.hanyaBaca) gabungEventServer(ev);   // best-effort: samakan periode
   };
+
+
 
   window.hapusEvent = function (id) {
     if (!App.isAdmin()) { toast('Hanya Admin yang dapat menghapus pameran', 'error'); return; }
@@ -305,6 +360,7 @@
   window.selesaiEvent = function (id) {
     const ev = Store.getEvents().find((e) => e.id === id);
     if (!ev) return;
+    if (ev.hanyaBaca) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return; }
     // Gunakan undefined agar properti dihilangkan saat JSON.stringify (lebih bersih dari null)
     Store.updateEvent(id, { selesai: ev.selesai ? undefined : new Date().toISOString() });
     renderHome();

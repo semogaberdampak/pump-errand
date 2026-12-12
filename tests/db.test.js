@@ -387,7 +387,7 @@ test('pembatalan: alasan, kepemilikan, cakupan cabang, dan idempotensi', async (
 
   assert.match(
     await rpcError('batalkanTransaksiPameran', { event: 'Pameran Buku', tgl: '2026-11-14', id: 'TRX-ABC123', alasan: 'salah input' }, U_B),
-    /Transaksi tidak ditemukan/, 'cabang lain tidak boleh menyentuh transaksi ini');
+    /hanya bisa dilihat|Transaksi tidak ditemukan/, 'cabang lain tidak boleh menyentuh transaksi ini');
 
   assert.match(
     await rpcError('batalkanTransaksiPameran', { event: 'Pameran Buku', tgl: '2026-11-14', id: 'TRX-ABC123', alasan: 'salah input' }, U_C),
@@ -497,7 +497,11 @@ test('agenda pameran: satu identitas untuk banyak perangkat, periode membatasi t
   assert.ok(des, 'agenda buatan perangkat lain muncul di daftar');
   assert.equal(des.tglMulai, '2026-12-01');
   assert.equal(des.tglSelesai, '2026-12-03');
-  assert.deepEqual(await rpc('daftarEvent', {}, U_B), [], 'daftar dipisahkan per cabang');
+
+  // Cabang B ikut melihat agenda cabang A (hanya baca), jadi daftar tidak kosong.
+  const daftarB = await rpc('daftarEvent', {}, U_B);
+  assert.ok(daftarB.some((e) => e.nama === 'Pameran Des' && e.cabang === 'Cabang A'),
+    'agenda cabang A terlihat di cabang B');
 });
 
 test('produk yang dipakai transaksi aktif tidak bisa dihapus', async () => {
@@ -525,19 +529,39 @@ test('ping dan seedTest milik admin', async () => {
   assert.match(await rpcError('test', { name: 'apa' }), /Test tidak dikenal/);
 });
 
-test('admin boleh menyebut cabang lain; user biasa tidak', async () => {
+test('semua cabang boleh melihat agenda & produk cabang lain, tetapi tidak boleh mengubahnya', async () => {
+  // Cabang A membuat agenda + produk.
+  await rpc('gabungEvent', { event: 'Pameran Lintas', tgl: '2026-12-18', tglSelesai: '2026-12-19' }, U_A);
   await rpc('simpanProdukPameran',
-    { event: 'Pameran Lain', tgl: '2026-11-15', cabang: 'Cabang A', kode: 'BK-002', harga: 60000, jumlah: 3 },
-    U_ADMIN);
+    { event: 'Pameran Lintas', tgl: '2026-12-18', kode: 'BK-002', harga: 45000, jumlah: 4 }, U_A);
 
-  const adminLihat = await rpc('getProdukPameran',
-    { event: 'Pameran Lain', tgl: '2026-11-15', cabang: 'Cabang A' }, U_ADMIN);
-  assert.equal(adminLihat.length, 1);
+  // Cabang B melihat agenda itu di daftar.
+  const daftarB = await rpc('daftarEvent', {}, U_B);
+  const ev = daftarB.find((e) => e.nama === 'Pameran Lintas');
+  assert.ok(ev, 'agenda cabang A terlihat di cabang B');
+  assert.equal(ev.cabang, 'Cabang A');
 
-  // USER mengirim cabang lain di payload → diabaikan, tetap memakai cabangnya sendiri
-  const userLihat = await rpc('getProdukPameran',
-    { event: 'Pameran Lain', tgl: '2026-11-15', cabang: 'Cabang A' }, U_B);
-  assert.deepEqual(userLihat, [], 'cabang dari payload harus diabaikan untuk USER');
+  // Cabang B membaca produknya (cabang pada payload hanya dipakai untuk membaca).
+  const produkB = await rpc('getProdukPameran',
+    { event: 'Pameran Lintas', tgl: '2026-12-18', cabang: 'Cabang A' }, U_B);
+  assert.equal(produkB.length, 1);
+  assert.equal(produkB[0].harga, 45000);
+
+  // Tetapi tidak boleh mengubah apa pun — termasuk admin cabang lain.
+  assert.match(await rpcError('simpanProdukPameran',
+    { event: 'Pameran Lintas', tgl: '2026-12-18', kode: 'BK-002', harga: 1, jumlah: 1 }, U_B),
+    /hanya bisa dilihat/);
+  assert.match(await rpcError('hapusProdukPameran',
+    { event: 'Pameran Lintas', tgl: '2026-12-18', kode: 'BK-002' }, U_B),
+    /hanya bisa dilihat/);
+  assert.match(await rpcError('hapusEvent', { event: 'Pameran Lintas' }, U_B), /Hanya Admin/);
+  assert.match(await rpcError('hapusEvent', { event: 'Pameran Lintas' }, U_ADMIN),
+    /hanya bisa dilihat/);
+
+  // USER yang mengirim cabang lain untuk menulis tetap memakai cabangnya sendiri.
+  const tulisUser = await rpcError('simpanProdukPameran',
+    { event: 'Pameran Lintas', tgl: '2026-12-18', cabang: 'Cabang A', kode: 'BK-002', harga: 1, jumlah: 1 }, U_B);
+  assert.match(tulisUser, /hanya bisa dilihat/);
 });
 
 test('aksi tidak dikenal ditolak', async () => {
@@ -563,11 +587,44 @@ test('pameran buatan SUPERADMIN tanpa cabang muncul di perangkat ber-cabang', as
   assert.equal(ev.tglMulai, '2026-12-10');
   assert.equal(ev.tglSelesai, '2026-12-11');
 
-  // Bila cabang punya agenda sendiri dengan judul sama, hanya versi cabang
-  // yang tampil (agenda tidak dobel).
+  // Cabang A tidak boleh menulis ke agenda global itu (hanya baca).
+  assert.match(await rpcError('simpanProdukPameran',
+    { event: 'Pameran Global', tgl: '2026-12-10', kode: 'BK-002', harga: 1, jumlah: 1 }, U_A),
+    /hanya bisa dilihat/);
+
+  // Bila cabang membuat agenda sendiri dengan judul sama, keduanya tampil
+  // sebagai dua pameran berbeda (global + cabang A).
   await rpc('gabungEvent', { event: 'Pameran Global', tgl: '2026-12-10', tglSelesai: '2026-12-11' }, U_A);
   const lagi = (await rpc('daftarEvent', {}, U_A)).filter((e) => e.nama === 'Pameran Global');
-  assert.deepEqual(lagi.map((e) => e.cabang), ['Cabang A'], 'agenda cabang menang atas agenda global');
+  assert.deepEqual(lagi.map((e) => e.cabang).sort(), ['Cabang A', 'Semua cabang'],
+    'agenda global dan agenda cabang tampil sebagai dua baris');
+});
+
+test('agenda global hanya superadmin yang boleh menghapus; judul bisa dipulihkan', async () => {
+  const U_SB = '77777777-7777-4777-8777-777777777777';
+  await q(`insert into public.roles values (9, 'Superadmin', 'Pemilik semua cabang') on conflict (id) do nothing`);
+  await q(`insert into auth.users values ($1, 'super@pos.id') on conflict (id) do nothing`, [U_SB]);
+  await q(`insert into public.profiles values ($1, 'Super Admin', 9, null, true) on conflict (id) do nothing`, [U_SB]);
+
+  assert.equal((await rpc('versiSkema', {}, U_A)).versi, 2, 'penanda versi skema untuk klien');
+
+  await rpc('gabungEvent', { event: 'Pameran Global Hapus', tgl: '2026-12-21' }, U_SB);
+  assert.match(await rpcError('hapusEvent', { event: 'Pameran Global Hapus' }, U_ADMIN),
+    /global hanya boleh dihapus superadmin/);
+
+  const hapus = await rpc('hapusEvent', { event: 'Pameran Global Hapus' }, U_SB);
+  assert.equal(hapus.sudah, false, 'superadmin boleh menghapus agenda global');
+
+  // Judul yang sudah dihapus tidak bisa dipakai sebelum dipulihkan.
+  assert.match(await rpcError('gabungEvent', { event: 'Pameran Global Hapus', tgl: '2026-12-21' }, U_A),
+    /sudah dihapus/);
+  assert.match(await rpcError('pulihkanEvent', { event: 'Pameran Global Hapus' }, U_A),
+    /Hanya superadmin/);
+
+  const pulih = await rpc('pulihkanEvent', { event: 'Pameran Global Hapus' }, U_SB);
+  assert.equal(pulih.dipulihkan, 'Pameran Global Hapus');
+  const lagi = await rpc('gabungEvent', { event: 'Pameran Global Hapus', tgl: '2026-12-21' }, U_A);
+  assert.equal(lagi.sudahAda, false, 'judul bisa dipakai lagi setelah dipulihkan');
 });
 
 test('tombstone hanya menyembunyikan agenda pada cabang yang menghapusnya', async () => {
@@ -581,7 +638,9 @@ test('tombstone hanya menyembunyikan agenda pada cabang yang menghapusnya', asyn
   assert.equal(b.length, 1, 'agenda cabang lain tidak ikut tersembunyi');
   assert.equal(b[0].cabang, 'Cabang B');
 
-  // Agenda yang dihapus tetap hilang di cabang asalnya.
-  const a = (await rpc('daftarEvent', {}, U_ADMIN)).filter((e) => e.nama === 'Pameran Tombstone');
+  // Agenda yang dihapus tetap hilang di cabang asalnya (Pusat), dan hanya
+  // cabang B yang masih punya judul itu.
+  const a = (await rpc('daftarEvent', {}, U_ADMIN))
+    .filter((e) => e.nama === 'Pameran Tombstone' && e.cabang === 'Pusat');
   assert.equal(a.length, 0, 'agenda terhapus tetap hilang di cabang asal');
 });

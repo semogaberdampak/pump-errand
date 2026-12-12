@@ -256,6 +256,7 @@
 
   window.mulaiTransaksiBaru = async function () {
     if (!App.butuhEvent()) return;
+    if (App.eventHanyaBaca()) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return; }
     if (!App.produkEvent().length) await App.syncProdukPameran(true);
     if (!App.produkEvent().length) { toast('Belum ada produk pameran — tambahkan dulu di sesi Persiapan', 'error'); return; }
     S.trxAktif = true;

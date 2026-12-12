@@ -232,7 +232,13 @@ declare
   e pameran.event%rowtype;
 begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
-  if exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(v_event) and d.cabang = v_cabang) then raise exception 'Pameran % sudah dihapus dan tidak dapat dipakai lagi', v_event; end if;
+  -- Judul yang sudah dihapus tidak bisa dihidupkan lagi: berlaku untuk cabang
+  -- itu sendiri dan untuk agenda global yang dihapus superadmin.
+  if exists (select 1 from pameran.event_dihapus d
+              where d.event_norm = pameran.f_norm_event(v_event)
+                and d.cabang in (v_cabang, 'Semua cabang')) then
+    raise exception 'Pameran % sudah dihapus dan tidak dapat dipakai lagi', v_event;
+  end if;
   select * into e from pameran.event
    where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
   if found then return e; end if;
@@ -266,7 +272,11 @@ begin
   if v_event = '' then raise exception 'Judul pameran kosong'; end if;
   if selesai < mulai then raise exception 'Tanggal selesai tidak boleh sebelum tanggal mulai'; end if;
   if selesai - mulai > 366 then raise exception 'Periode pameran maksimal 366 hari'; end if;
-  if exists (select 1 from pameran.event_dihapus d where d.event_norm = pameran.f_norm_event(v_event) and d.cabang = v_cabang) then raise exception 'Pameran % sudah dihapus dan tidak dapat dipakai lagi', v_event; end if;
+  if exists (select 1 from pameran.event_dihapus d
+              where d.event_norm = pameran.f_norm_event(v_event)
+                and d.cabang in (v_cabang, 'Semua cabang')) then
+    raise exception 'Pameran % sudah dihapus dan tidak dapat dipakai lagi', v_event;
+  end if;
 
   select * into e from pameran.event
    where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
@@ -297,30 +307,23 @@ begin
     'sudahAda', v_sudah, 'diperluas', v_diperluas);
 end $$;
 
--- Daftar agenda pada cabang sesi. Dipakai perangkat lain agar pameran yang
--- dibuat satu perangkat muncul juga di beranda perangkat lainnya.
--- Agenda buatan SUPERADMIN tanpa cabang tersimpan sebagai 'Semua cabang';
--- agenda itu ikut ditampilkan di semua cabang, tetapi agenda khusus cabang
--- menang bila judulnya sama. Tombstone hanya menyembunyikan agenda pada
--- cabang yang sama (dulu perbandingan cabang salah sasaran sehingga satu
--- penghapusan menyembunyikan agenda cabang lain).
+-- Daftar agenda dari SEMUA cabang. Setiap pengguna cabang boleh melihat
+-- pameran yang dibuat cabang lain, tetapi hanya boleh membaca (hak tulis
+-- diperiksa di rpc_call). Agenda buatan SUPERADMIN tanpa cabang tersimpan
+-- sebagai 'Semua cabang'. Parameter p_cabang dipertahankan agar pemanggil
+-- lama tidak rusak, tetapi tidak lagi menyaring.
 create or replace function pameran.f_daftar_event(p_cabang text)
 returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
 declare
-  v_cabang text := btrim(coalesce(p_cabang, ''));
   hasil jsonb;
 begin
   select coalesce(jsonb_agg(jsonb_build_object(
            'cabang', e.cabang, 'nama', e.nama, 'tglMulai', e.tgl_mulai, 'tglSelesai', e.tgl_selesai, 'dibuat', e.dibuat)
-           order by e.cabang, e.tgl_mulai desc, e.nama), '[]'::jsonb)
+           order by e.tgl_mulai desc, e.nama, e.cabang), '[]'::jsonb)
     into hasil
     from pameran.event e
-   where (e.cabang = v_cabang
-          or (e.cabang = 'Semua cabang'
-              and not exists (select 1 from pameran.event g
-                               where g.event_norm = e.event_norm and g.cabang = v_cabang)))
-     and not exists (select 1 from pameran.event_dihapus d
+   where not exists (select 1 from pameran.event_dihapus d
                       where d.event_norm = e.event_norm and d.cabang = e.cabang);
   return hasil;
 end $$;
@@ -341,6 +344,10 @@ begin
 end $$
 ;
 
+-- Hapusan yang perlu diketahui perangkat: cabang sendiri + agenda global.
+-- Semua pengguna boleh membaca daftar ini (isinya hanya judul, cabang, waktu),
+-- supaya perangkat kasir ikut membuang agenda yang dihapus. Dibatasi 200 baris
+-- terbaru agar respons tidak membengkak.
 create or replace function pameran.f_daftar_dihapus(p_cabang text) returns jsonb
 language plpgsql security definer set search_path = pameran, extensions as $$
 declare
@@ -351,8 +358,11 @@ begin
            'cabang', cabang, 'nama', nama, 'dihapusPada', dihapus_pada)
            order by dihapus_pada desc), '[]'::jsonb)
     into hasil
-    from pameran.event_dihapus
-   where v_cabang = '' or cabang = v_cabang;
+    from (select cabang, nama, dihapus_pada
+            from pameran.event_dihapus
+           where v_cabang = '' or cabang in (v_cabang, 'Semua cabang')
+           order by dihapus_pada desc
+           limit 200) d;
   return hasil;
 end $$
 ;
@@ -381,6 +391,24 @@ begin
   delete from pameran.event where event_norm = v_norm and cabang = v_cabang;
   perform pameran.f_catat('hapusEvent', v_event || ' ' || v_cabang || ' oleh ' || coalesce(p_user, ''));
   return jsonb_build_object('dihapus', v_event, 'cabang', v_cabang, 'sudah', false);
+end $$;
+
+-- Pulihkan judul yang sudah dihapus (khusus superadmin): hapus tombstones-nya
+-- sehingga judul itu bisa dipakai lagi. Dipakai bila penghapusan salah ketik.
+create or replace function pameran.f_pulihkan_event(p_event text, p_cabang text)
+returns jsonb
+language plpgsql security definer set search_path = pameran, extensions as $$
+declare
+  v_event text := btrim(coalesce(p_event, ''));
+  v_cabang text := btrim(coalesce(p_cabang, 'Semua cabang'));
+  n integer;
+begin
+  if v_event = '' then raise exception 'Judul pameran kosong'; end if;
+  delete from pameran.event_dihapus
+   where event_norm = pameran.f_norm_event(v_event) and cabang = v_cabang;
+  get diagnostics n = row_count;
+  perform pameran.f_catat('pulihkanEvent', v_event || ' ' || v_cabang);
+  return jsonb_build_object('dipulihkan', v_event, 'cabang', v_cabang, 'baris', n);
 end $$;
 
 create table if not exists pameran.log_aktivitas (
@@ -1085,7 +1113,17 @@ end $$;
 /* ---------------- Router RPC ----------------
    Satu pintu untuk semua aksi. Identitas selalu diambil dari JWT
    (tidak pernah dari payload), jadi pengguna tidak bisa mengaku
-   sebagai akun/cabang lain.                                         */
+   sebagai akun/cabang lain.
+
+   Aturan akses (versi 2):
+     • SEMUA pengguna boleh MELIHAT agenda, produk, dan transaksi semua
+       cabang (hanya baca). Cabang pada payload hanya dipakai untuk membaca.
+     • Menulis (gabung agenda, produk, transaksi, hapus) hanya boleh pada
+       cabang sendiri. SUPERADMIN boleh semua cabang.
+     • Hapus agenda: admin cabang pemilik; agenda global 'Semua cabang'
+       hanya superadmin.
+     • Pulihkan judul yang dihapus: hanya superadmin.
+   ------------------------------------------------------------------ */
 
 create or replace function pameran.rpc_call(
   p_action text, p_payload jsonb default '{}'::jsonb)
@@ -1098,7 +1136,11 @@ declare
   email text;
   peran text;
   v_super boolean;
-  cabang text;
+  v_tulis text;         -- cabang tulis (milik sesi)
+  v_baca text;          -- cabang baca (boleh disebut siapa pun)
+  v_event text := btrim(coalesce(p->>'event', ''));
+  v_norm text;
+  v_pemilik text;
 begin
   akun := pameran.f_akun();
   email := akun->>'email';
@@ -1111,51 +1153,81 @@ begin
   if a in ('listUsers', 'test') and peran <> 'ADMIN' then
     raise exception 'Halaman khusus Admin';
   end if;
-
-  if a = 'hapusEvent' and peran <> 'ADMIN' then
-    raise exception 'Hanya Admin yang boleh menghapus pameran';
+  if a = 'pulihkanEvent' and not v_super then
+    raise exception 'Hanya superadmin yang boleh memulihkan judul pameran';
   end if;
 
-  if a = 'daftarEventDihapus' and peran <> 'ADMIN' then
-    raise exception 'Halaman khusus Admin';
+  -- Cabang tulis selalu dari profil POS; hanya superadmin yang boleh menyebut
+  -- cabang lain. Cabang baca boleh disebut siapa saja (lihat saja).
+  v_tulis := btrim(coalesce(akun->>'cabang', ''));
+  v_baca := v_tulis;
+  if nullif(btrim(coalesce(p->>'cabang', '')), '') is not null then
+    v_baca := btrim(p->>'cabang');
+    if v_super then v_tulis := v_baca; end if;
   end if;
 
-  -- Cabang selalu dari profil POS; hanya ADMIN yang boleh menyebut cabang lain
-  cabang := btrim(akun->>'cabang');
-  if peran = 'ADMIN' and nullif(btrim(coalesce(p->>'cabang', '')), '') is not null then
-    cabang := btrim(p->>'cabang');
+  v_norm := pameran.f_norm_event(v_event);
+
+  -- Agenda milik cabang lain hanya boleh dibaca.
+  if a in ('simpanProdukPameran', 'hapusProdukPameran', 'simpanTransaksiPameran', 'batalkanTransaksiPameran')
+     and not v_super
+     and exists (select 1 from pameran.event e where e.event_norm = v_norm and e.cabang <> v_tulis)
+     and not exists (select 1 from pameran.event e where e.event_norm = v_norm and e.cabang = v_tulis) then
+    raise exception 'Pameran milik cabang lain — hanya bisa dilihat';
+  end if;
+
+  if a = 'hapusEvent' and not v_super then
+    if peran <> 'ADMIN' then
+      raise exception 'Hanya Admin yang boleh menghapus pameran';
+    end if;
+    if exists (select 1 from pameran.event e where e.event_norm = v_norm and e.cabang = 'Semua cabang') then
+      raise exception 'Pameran global hanya boleh dihapus superadmin';
+    end if;
+    if exists (select 1 from pameran.event e where e.event_norm = v_norm and e.cabang <> v_tulis) then
+      raise exception 'Pameran milik cabang lain — hanya bisa dilihat';
+    end if;
+  end if;
+
+  -- Superadmin menghapus agenda cabang: tentukan cabang pemiliknya.
+  if a = 'hapusEvent' and v_super and nullif(btrim(coalesce(p->>'cabang', '')), '') is null then
+    select min(e.cabang) into v_pemilik from pameran.event e where e.event_norm = v_norm;
+    v_tulis := coalesce(v_pemilik, btrim(coalesce(akun->>'cabang', '')));
   end if;
 
   case a
+    when 'versiSkema' then return jsonb_build_object('versi', 2);
     when 'listUsers' then return pameran.f_list_users();
     when 'test' then return pameran.f_test(p->>'name');
     when 'cariMaster' then return pameran.cari_master(p->>'q', coalesce((p->>'exact')::boolean, false));
     when 'daftarEvent' then
-      return case when v_super then pameran.f_daftar_semua_event() else pameran.f_daftar_event(cabang) end;
+      -- Semua cabang boleh melihat semua agenda.
+      return pameran.f_daftar_event(v_tulis);
     when 'daftarEventDihapus' then
-      return pameran.f_daftar_dihapus(case when v_super then '' else cabang end);
+      return pameran.f_daftar_dihapus(case when v_super then '' else v_tulis end);
     when 'hapusEvent' then
-      return pameran.f_hapus_event(p->>'event', cabang, email);
+      return pameran.f_hapus_event(v_event, v_tulis, email);
+    when 'pulihkanEvent' then
+      return pameran.f_pulihkan_event(v_event, coalesce(nullif(btrim(coalesce(p->>'cabang', '')), ''), 'Semua cabang'));
     when 'gabungEvent' then
       -- Identitas agenda = judul + cabang. Semua perangkat dengan akun/cabang
       -- sama otomatis memakai satu agenda (dan satu periode) yang sama.
-      return pameran.f_gabung_event(p->>'event', cabang,
+      return pameran.f_gabung_event(v_event, v_tulis,
         pameran.f_tgl(p->>'tgl'),
         pameran.f_tgl(coalesce(nullif(btrim(coalesce(p->>'tglSelesai', '')), ''), p->>'tgl')),
         email);
     when 'getProdukPameran' then
-      return pameran.f_get_produk_pameran(p->>'event', cabang, pameran.f_tgl(p->>'tgl'));
+      return pameran.f_get_produk_pameran(v_event, v_baca, pameran.f_tgl(p->>'tgl'));
     when 'simpanProdukPameran' then
-      return pameran.f_simpan_produk_pameran(p->>'event', cabang, pameran.f_tgl(p->>'tgl'),
+      return pameran.f_simpan_produk_pameran(v_event, v_tulis, pameran.f_tgl(p->>'tgl'),
                                             p->>'kode', p->'harga', p->'jumlah', email);
     when 'hapusProdukPameran' then
-      return pameran.f_hapus_produk_pameran(p->>'event', cabang, pameran.f_tgl(p->>'tgl'), p->>'kode');
+      return pameran.f_hapus_produk_pameran(v_event, v_tulis, pameran.f_tgl(p->>'tgl'), p->>'kode');
     when 'getTransaksiPameran' then
-      return pameran.f_get_transaksi(p->>'event', cabang, pameran.f_tgl(p->>'tgl'));
+      return pameran.f_get_transaksi(v_event, v_baca, pameran.f_tgl(p->>'tgl'));
     when 'simpanTransaksiPameran' then
-      return pameran.f_simpan_transaksi(p, cabang, email, peran);
+      return pameran.f_simpan_transaksi(p, v_tulis, email, peran);
     when 'batalkanTransaksiPameran' then
-      return pameran.f_batalkan_transaksi(p, cabang, email, peran);
+      return pameran.f_batalkan_transaksi(p, v_tulis, email, peran);
     else
       raise exception 'Aksi tidak dikenal: %', a;
   end case;

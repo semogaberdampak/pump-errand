@@ -9,13 +9,24 @@
   const { Store, DB } = window;
 
   /* ================= SESI 1 — PERSIAPAN ================= */
+  // Pameran cabang lain hanya boleh dilihat (tanpa scan, ubah, atau hapus).
+  const bacaSaja = () => !!(App.eventHanyaBaca && App.eventHanyaBaca());
+
   function renderPersiapan() {
     if (!App.butuhEvent()) return;
     const ev = Store.getActiveEvent();
+    const baca = bacaSaja();
     $('pspJudul').textContent = ev.nama;
-    $('pspSub').textContent = ev.tanggal + (ev.catatan ? ' · ' + ev.catatan : '');
+    $('pspSub').textContent = ev.tanggal + (ev.catatan ? ' · ' + ev.catatan : '')
+      + (baca && ev.cabang ? ' · ' + ev.cabang : '');
+    // Pameran cabang lain: checklist dan tombol tambah produk disembunyikan.
+    $('pspCekCard').style.display = baca ? 'none' : '';
+    $('pspTambahProduk').style.display = baca ? 'none' : '';
+    $('pspBacaInfo').style.display = baca ? '' : 'none';
+    if (baca) $('pspBacaInfo').textContent = 'Pameran ' + (ev.cabang || 'cabang lain')
+      + ' — hanya bisa dilihat. Hubungi admin cabang itu untuk mengubah.';
 
-    renderChecklist();
+    if (!baca) renderChecklist();
 
     // Produk yang dibawa (dari database produk_pameran)
     renderProdukPameran();
@@ -146,6 +157,7 @@
     $('pspStat').innerHTML = `
       <div class="stat"><span class="stat-value">${produk.length}</span><span class="stat-label">Produk</span></div>
       <div class="stat"><span class="stat-value">${total}</span><span class="stat-label">Total dibawa</span></div>`;
+    const baca = bacaSaja();
     $('pspStokList').innerHTML = produk.length
       ? '<div class="data-list">' + produk.slice().reverse().map((p) => `
         <div class="data-item">
@@ -154,10 +166,10 @@
             <span class="chip chip-teal">× ${Number(p.jumlah || 0)}</span>
           </div>
           <div class="data-meta"><span>${esc(p.kode)}</span><span>${rupiah(p.harga)}</span></div>
-          <div class="btn-row" style="margin-top:8px">
+          ${baca ? '' : `<div class="btn-row" style="margin-top:8px">
             <button class="btn btn-pill btn-sm btn-secondary" data-kode="${esc(p.kode)}" onclick="ubahProdukPameran(this.dataset.kode)">Ubah</button>
             <button class="btn btn-pill btn-sm btn-danger" data-kode="${esc(p.kode)}" onclick="hapusProdukPameran(this.dataset.kode)">Hapus</button>
-          </div>
+          </div>`}
         </div>`).join('') + '</div>'
       : '<div class="empty-state">Belum ada produk. Tekan “Scan Produk” atau ketik kode / judul di atas.</div>';
   }
@@ -169,7 +181,8 @@
     syncPPJalan = true;
     const versi = versiLokalPP;
     try {
-      const list = await DB.getProdukPameran({ event: ev.nama, tgl: ev.tglMulai });
+      // Cabang ikut dikirim agar produk pameran cabang lain bisa dibaca.
+      const list = await DB.getProdukPameran({ event: ev.nama, tgl: ev.tglMulai, cabang: ev.cabang || undefined });
       if (versi === versiLokalPP && ev.id === S.evtId) {
         Store.setProdukPameran(ev.id, list);
         if (document.querySelector('#scr-persiapan.active')) renderProdukPameran();
@@ -184,6 +197,7 @@
 
   window.bukaScanProduk = function () {
     if (!App.butuhEvent()) return;
+    if (bacaSaja()) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return; }
     Scanner.buka({
       judul: 'Scan produk fisik',
       petunjuk: 'Arahkan kamera ke barcode 1D (EAN/UPC/CODE) atau QR produk — pastikan seluruh barcode masuk kotak. Data ditarik dari master produk.',
@@ -202,6 +216,7 @@
   // true = modal dibuka (scanner ditahan sampai modal ditutup)
   async function cariDanPilihMaster(teks, hanyaPersis) {
     if (!App.butuhEvent()) return false;
+    if (bacaSaja()) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return false; }
     toast('Mencari di master produk…');
     let r;
     // Data produk selalu diambil dari master di database; aplikasi ini tidak
@@ -298,6 +313,7 @@
 
   window.simpanProdukPameran = async function () {
     if (!App.butuhEvent() || !produkMaster) return;
+    if (bacaSaja()) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return; }
     const harga = Number($('ppHarga').value);
     const jumlah = Number($('ppJumlah').value);
     if ($('ppHarga').value === '' || !Number.isInteger(harga) || harga < 0) { toast('Harga harus bilangan bulat ≥ 0', 'error'); return; }
@@ -321,11 +337,13 @@
   };
 
   window.ubahProdukPameran = function (kode) {
+    if (bacaSaja()) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return; }
     const p = App.produkEvent().find((x) => x.kode === kode);
     if (p) bukaModalJumlah({ kode: p.kode, nama: p.nama, harga: p.harga });
   };
 
   window.hapusProdukPameran = function (kode) {
+    if (bacaSaja()) { toast('Pameran cabang lain — hanya bisa dilihat', 'error'); return; }
     const p = App.produkEvent().find((x) => x.kode === kode);
     if (!p) return;
     const dipakai = Store.getTransaksi(S.evtId).some((t) => !t.deleted && t.items.some((i) => i.kode === kode)) ||
