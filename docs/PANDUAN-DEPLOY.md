@@ -18,7 +18,11 @@
 
 1. Buka proyek **POS** → **SQL Editor → New query**.
 2. Tempel **seluruh isi** `supabase/schema.sql`, lalu **Run**.
-3. Ulangi hanya bila file itu berubah (`create … if not exists` / `create or replace`).
+3. Ulangi hanya bila file itu berubah (`create … if not exists` / `create or replace`).
+   **Wajib:** jalankan ulang `supabase/schema.sql` setelah memperbarui aplikasi.
+   Perbaikan "pameran buatan SUPERADMIN tidak muncul di perangkat cabang lain"
+   ada di dalam `f_daftar_event`/`f_daftar_semua_event`. Tanpa menjalankan ulang
+   file itu, perangkat cabang tetap tidak melihat agenda tersebut.
 
 Yang dibuat, semuanya di schema `pameran`:
 
