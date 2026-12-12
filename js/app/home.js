@@ -82,6 +82,7 @@
     Store.updateEvent(ev.id, {
       tglMulai: $('evTanggal').value,
       tglSelesai: selesai || $('evTanggal').value,
+      cabang: (function () { const c = cabangSaya(); return c && c !== CABANG_GLOBAL ? c : undefined; })(),
     });
     tutupModal();
     bukaEvent(ev.id);
@@ -171,6 +172,15 @@
       const saya = cabangSaya();
       const server = await DB.daftarEvent();
       const daftar = Store.getEvents().slice();
+      let berubah = false;
+      // Agenda lokal milik cabang ini yang belum punya cabang (data lama) dianggap
+      // milik cabang sesi ini, supaya tidak ganda dengan agenda yang sama dari server.
+      for (const ev of daftar) {
+        if (milikSaya(ev) && (ev.cabang == null || ev.cabang === '')) {
+          ev.cabang = cabangEvent(saya);
+          berubah = true;
+        }
+      }
       const dihapusLokal = new Set(daftarEventDihapus());
       // Tarik tombstone (best-effort; server lama belum punya RPC ini).
       let tombs = [];
@@ -205,7 +215,6 @@
         if (s && s.nama) peta.set(evKunci(cabangEvent(s.cabang), s.nama), s);
       });
 
-      let berubah = false;
       // 0. Buang agenda lokal yang sudah dihapus di server — JANGAN daftarkan ulang.
       for (let i = daftar.length - 1; i >= 0; i--) {
         if (isTombstone(daftar[i])) {
@@ -273,6 +282,43 @@
           daftar.splice(i, 1);
           berubah = true;
         }
+      }
+
+      // 4. Buang duplikat (cabang + judul sama): pertahankan yang lokal (bukan dari server)
+      //    agar data perangkat tetap bisa diubah; sisanya dihapus dari perangkat.
+      const hitung = new Map();
+      daftar.forEach((ev) => {
+        const k = evKunci(ev.cabang, ev.nama);
+        hitung.set(k, (hitung.get(k) || 0) + 1);
+      });
+      for (let i = daftar.length - 1; i >= 0; i--) {
+        const ev = daftar[i];
+        const k = evKunci(ev.cabang, ev.nama);
+        if ((hitung.get(k) || 0) <= 1) continue;
+        const adaLokal = daftar.some((x) => x !== ev && evKunci(x.cabang, x.nama) === k && !x.dariServer);
+        if (ev.dariServer && adaLokal) {
+          Store.hapusEvent(ev.id);
+          try { Sync.buangEvent(ev.id); } catch (e) { console.warn(e); }
+          if (S.evtId === ev.id) { S.evtId = null; }
+          daftar.splice(i, 1);
+          hitung.set(k, hitung.get(k) - 1);
+          berubah = true;
+        }
+      }
+      const terlihat = new Set();
+      for (let i = 0; i < daftar.length; ) {
+        const k = evKunci(daftar[i].cabang, daftar[i].nama);
+        if (terlihat.has(k)) {
+          const ev = daftar[i];
+          Store.hapusEvent(ev.id);
+          try { Sync.buangEvent(ev.id); } catch (e) { console.warn(e); }
+          if (S.evtId === ev.id) { S.evtId = null; }
+          daftar.splice(i, 1);
+          berubah = true;
+          continue;
+        }
+        terlihat.add(k);
+        i++;
       }
 
       if (berubah) {
