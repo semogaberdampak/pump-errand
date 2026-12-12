@@ -162,7 +162,7 @@
   };
   // Kunci unik satu pameran: cabang + judul. Judul sama di cabang berbeda =
   // dua pameran berbeda, jadi keduanya tampil (dengan label cabang).
-  const evKunci = (cabang, nama) => (cabang || '') + '::' + kunciAgenda(nama);
+  const evKunci = (cabang, nama) => String(cabang == null ? '' : cabang).trim() + '::' + kunciAgenda(nama);
   const milikSaya = (ev) => !ev.dariServer;
 
   let sinkronEventJalan = false;
@@ -185,6 +185,13 @@
         if (milikSaya(ev) && bolehNorm && (ev.cabang == null || String(ev.cabang).trim() === '')) {
           ev.cabang = cabangSayaNorm;
           berubah = true;
+        }
+      }
+      // Rapikan cabang pada data lokal (spasi/beda kapitalisasi) agar kunci identitas stabil.
+      for (const ev of daftar) {
+        if (ev.cabang != null) {
+          const c = String(ev.cabang).trim();
+          ev.cabang = c === '' ? undefined : c;
         }
       }
       const dihapusLokal = new Set(daftarEventDihapus());
