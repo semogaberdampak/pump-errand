@@ -83,6 +83,7 @@
       tglMulai: $('evTanggal').value,
       tglSelesai: selesai || $('evTanggal').value,
       cabang: (function () { const c = cabangSaya(); return c && c !== CABANG_GLOBAL ? c : undefined; })(),
+      pembuat: (S.user && S.user.email) ? S.user.email : '',
     });
     tutupModal();
     bukaEvent(ev.id);
@@ -149,7 +150,7 @@
   // Di perangkat, cabang itu dianggap belum ditentukan: server yang memilihkan
   // cabang sesi, sehingga admin cabang tidak menulis data ke agenda global.
   const CABANG_GLOBAL = 'Semua cabang';
-  const cabangEvent = (c) => (c && c !== CABANG_GLOBAL ? String(c) : undefined);
+  const cabangEvent = (c) => (c && String(c).trim() && c !== CABANG_GLOBAL ? String(c).trim() : undefined);
   // Cabang akun yang sedang login (dari sesi Supabase).
   const cabangSaya = () => {
     const s = (window.DB && DB.getSession && DB.getSession()) || {};
@@ -170,14 +171,19 @@
     sinkronEventJalan = true;
     try {
       const saya = cabangSaya();
+      const emailSaya = ((window.DB && DB.getSession && DB.getSession()) || {}).user?.email || '';
+      const cabangSayaNorm = cabangEvent(saya);
       const server = await DB.daftarEvent();
       const daftar = Store.getEvents().slice();
       let berubah = false;
       // Agenda lokal milik cabang ini yang belum punya cabang (data lama) dianggap
       // milik cabang sesi ini, supaya tidak ganda dengan agenda yang sama dari server.
       for (const ev of daftar) {
-        if (milikSaya(ev) && (ev.cabang == null || ev.cabang === '')) {
-          ev.cabang = cabangEvent(saya);
+        // Jangan salah atribut agenda kosong (data lama) ke cabang pengguna
+        // lain: hanya milik pembuatnya (atau tanpa pencatat) yang dinormalisasi.
+        const bolehNorm = !ev.pembuat || ev.pembuat === emailSaya;
+        if (milikSaya(ev) && bolehNorm && (ev.cabang == null || String(ev.cabang).trim() === '')) {
+          ev.cabang = cabangSayaNorm;
           berubah = true;
         }
       }
@@ -232,6 +238,11 @@
       //    jadi agenda cabang lain tidak bisa berubah menjadi agenda cabang ini.
       for (const ev of daftar) {
         if (!milikSaya(ev)) continue;
+        // Agenda milik cabang lain (atau pembuat berbeda) tidak boleh didaftarkan
+        // ulang ke cabang pengguna ini — itu sebab duplikasi lintas cabang.
+        const milikCabangIni = !ev.cabang || ev.cabang === saya || ev.cabang === cabangSayaNorm;
+        const milikPembuatIni = !ev.pembuat || ev.pembuat === emailSaya;
+        if (!milikCabangIni || !milikPembuatIni) continue;
         const k = evKunci(ev.cabang, ev.nama);
         if (peta.has(k) || isTombstone(ev)) continue;
         try {

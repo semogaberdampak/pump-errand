@@ -151,7 +151,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOi...'; // anon public / publishable key POS
 
 - Frontend statis (GitHub Pages/Netlify), tanpa build step.
 - Service worker memakai strategi network-first; setelah mengubah file frontend,
-  naikkan `CACHE` di `sw.js` (sekarang `pameran-v27`) lalu muat ulang.
+  naikkan `CACHE` di `sw.js` (sekarang `pameran-v28`) lalu muat ulang.
 - Pastikan `js/supabase.js`, seluruh folder `js/app/`, dan folder `vendor/` ikut ter-commit.
 - `vendor/html5-qrcode.min.js` **ditambal**: `DecodeHintType.TRY_HARDER` diubah
   `false → true` agar barcode 1D (Code 128) lebih mudah terbaca. Kalau file
