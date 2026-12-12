@@ -17,7 +17,6 @@
   function tampilkanApp(user) {
     S.user = user;
     $('scr-login').classList.remove('active');
-    // Add logged-in class to show navigation bar
     document.body.classList.add('logged-in');
     const navAdmin = $('navAdminBtn');
     if (navAdmin) navAdmin.style.display = (user.role === 'ADMIN' || user.role === 'SUPERADMIN' || user.superadmin) ? '' : 'none';
@@ -28,8 +27,8 @@
     goScreen('home');
     catatAktivitas();
     mulaiPemantauIdle();
-    Sync.flush(); // kirim antrean yang tertinggal (mis. saat sesi sebelumnya habis / offline)
-    if (window.Realtime) Realtime.mulai();   // sinyal perubahan antar perangkat
+    Sync.flush();
+    if (window.Realtime) Realtime.mulai();
   }
 
   window.aksiLogin = async function (e) {
